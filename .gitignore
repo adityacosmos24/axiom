@@ -1,0 +1,20 @@
+# build outputs (all made again by the builds)
+target/
+build/
+.gradle/
+.kotlin/
+local.properties
+*.apk
+android/app/src/main/jniLibs/
+# downloaded dependencies: npm install in track-app/replay, uv/venv in track-app/prototype
+node_modules/
+.venv/
+__pycache__/
+.pytest_cache/
+# large generated test data (python prototype/live_data.py makes it again)
+track-app/prototype/live-test/
+rea-docker/build.log
+# local and secret files
+.env
+*.keystore
+.DS_Store

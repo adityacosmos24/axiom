@@ -1,0 +1,23 @@
+                                    position_m  position_p95_m      sideways_m       speed_kmh          lap_ms      lap_p95_ms     laps_missed         solve_s
+GPS only (pocket phone)                   3.47            5.41            2.37            1.13           67.46          136.43            0.00             nan
+Pocket phone                              0.60            1.09            0.41            0.29           26.81           58.01            0.00            1.11
+Pocket phone, no map                      3.56            4.55            2.60            0.31           35.87           75.77            0.00            0.72
+Pocket phone, map 0.7 m off               0.87            1.38            0.63            0.29           26.64           58.09            0.00            1.11
+Bolted phone                              0.45            0.79            0.31            0.18           16.96           47.64            0.00            1.02
+GPS only (25 Hz)                          0.85            1.26            0.57            0.25           13.15           33.73            0.00             nan
+Pocket phone + 25 Hz GPS                  0.18            0.29            0.14            0.17            2.97            7.44            0.00            1.49
+
+steer_err_deg               0.13      0.13      0.13      0.11      0.13
+steer_err_deg_uncal         0.15      0.15      0.15      0.15      0.15
+steer_corr                  0.99      0.99      0.99      0.99      0.99
+steer_corr_uncal            0.98      0.98      0.98      0.99      0.98
+throttle_err                4.36      4.13      4.36      4.17      4.18
+full_throttle_agree        97.61     97.79     97.61     98.20     97.71
+brake_err                   0.83      0.83      0.83      0.71      0.81
+brakes_found               99.52     99.52     99.52     99.52     99.52
+false_brakes                0.24      0.24      0.24      0.00      0.24
+brake_point_m               0.94      0.94      0.94      0.66      0.92
+off_found                   0.80      0.80      0.80      1.00      1.00
+off_false_pct               0.08     30.47      0.08      0.20      0.03
+['Pocket phone', 'Pocket phone, no map', 'Pocket phone, map 0.7 m off', 'Bolted phone', 'Pocket phone + 25 Hz GPS']
+typical |steer| 1.1631814622541878 seconds 41.2

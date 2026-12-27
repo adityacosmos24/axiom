@@ -1,0 +1,20 @@
+# Axiom server and its database. `docker compose up -d --build` from this folder; the app talks to port 8090.
+services:
+  db:
+    image: postgres:17
+    environment: { POSTGRES_DB: axiom, POSTGRES_USER: axiom, POSTGRES_PASSWORD: axiom }
+    volumes: [db:/var/lib/postgresql/data]
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U axiom"], interval: 2s, retries: 30 }
+  server:
+    build: { context: .., dockerfile: server/Dockerfile }
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/axiom
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me}
+      DATA_DIR: /data
+      SEED: "true"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}  # optional: coaching worded by Claude; without it, fixed rules
+    volumes: [data:/data]
+    ports: ["8090:8080"]  # 8090 on this computer: 8080 is often taken
+volumes: { db: {}, data: {} }
