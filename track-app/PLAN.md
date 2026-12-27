@@ -144,6 +144,8 @@ Latest test build: `release/axiom-1.0.apk`. Server: `server/` (`docker compose u
 ### Stage 5: Release
 
 - [x] Load test of race rooms (60 riders, see above)
+- [x] Server safeguards: sign-in lockout after repeated wrong passwords, refuses to start in production with the development secret or test accounts, upload limits
+- [x] Code formatted with standard tools (rustfmt, ktfmt, Prettier); 20 engine, 7 server and 33 app tests
 - [ ] Privacy, security and battery tests on at least 10 phone models
 - [ ] Release signing, a privacy policy, and hosting the server with HTTPS
 - [ ] Play Store beta, then public release

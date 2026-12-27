@@ -33,6 +33,8 @@ class Config(
     val weatherUrl: String = env("WEATHER_URL", "https://api.open-meteo.com/v1/forecast"),
     val seed: Boolean = env("SEED", "true") == "true",
     val port: Int = env("PORT", "8080").toInt(),
+    val production: Boolean = env("AXIOM_ENV", "development") == "production",
+    val maxRecording: Long = env("MAX_RECORDING_MB", "400").toLong() * 1_000_000,
 )
 
 fun env(k: String, d: String) = System.getenv(k)?.takeIf { it.isNotBlank() } ?: d
@@ -66,7 +68,8 @@ fun ApplicationCall.role(): String = principal<JWTPrincipal>()!!.payload.getClai
 
 fun uuid(s: String?): UUID = runCatching { UUID.fromString(s) }.getOrElse { notFound() }
 
-fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword)) {
+fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), guard: SignInGuard = SignInGuard()) {
+    c.checkForProduction()
     db.migrate()
     c.data.mkdirs()
     val engine = Engine(c.trackCore)
@@ -227,9 +230,14 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword)) {
             }
             post("/auth/login") {
                 val b = call.body()
-                val u = db.one("select * from users where email = ?", b.need("email").lowercase())
-                if (u == null || !Passwords.check(b.need("password"), u.str("passHash")!!))
+                val email = b.need("email").lowercase()
+                guard.check(email)
+                val u = db.one("select * from users where email = ?", email)
+                if (u == null || !Passwords.check(b.need("password"), u.str("passHash")!!)) {
+                    guard.failed(email)
                     throw ApiError(HttpStatusCode.Unauthorized, "Wrong email or password.")
+                }
+                guard.succeeded(email)
                 call.json(
                     buildJsonObject {
                         put("token", token(uuid(u.str("id")), u.str("role")!!))
@@ -254,9 +262,8 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword)) {
                     val q = call.request.queryParameters
                     val name = q["name"]?.trim()?.takeIf { it.isNotEmpty() } ?: bad("name is missing.")
                     val tmp = File.createTempFile("track", ".upload")
-                    call.receiveChannel().toInputStream().use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                    call.receiveChannel().toInputStream().use { it.saveAtMost(tmp, 20_000_000, "track file") }
                     if (tmp.length() == 0L) bad("The file is empty.")
-                    if (tmp.length() > 20_000_000) bad("The file is too big.")
                     val map =
                         try {
                             engine.import(tmp, name, q["width"]?.toDoubleOrNull(), q["direction"]?.let { it == "clockwise" })
@@ -430,7 +437,7 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword)) {
                     db.one("select 1 from session_riders where session_id = ? and user_id = ?", id, call.me())
                         ?: forbidden("Join the session first.")
                     val f = File(dir(id), "${call.me()}.trk")
-                    call.receiveChannel().toInputStream().use { i -> f.outputStream().use { i.copyTo(it) } }
+                    call.receiveChannel().toInputStream().use { it.saveAtMost(f, c.maxRecording, "recording") }
                     if (f.length() < 100) bad("The recording is empty.")
                     db.exec("update session_riders set status = 'uploaded' where session_id = ? and user_id = ?", id, call.me())
                     process(id, call.me(), f)

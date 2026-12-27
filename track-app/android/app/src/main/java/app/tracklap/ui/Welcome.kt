@@ -67,6 +67,14 @@ fun WelcomeScreen(onRole: (String) -> Unit) {
                     RoleCard(Icons.Rounded.Flag, "I run a track", "Start sessions, sign riders in with a QR code, and keep every race.") {
                         onRole("owner")
                     }
+                    // recording, live timing and track mapping all work offline: no account needed to try them
+                    val ctx = LocalContext.current
+                    TextButton(
+                        { ctx.startActivity(android.content.Intent(ctx, app.tracklap.ToolsActivity::class.java)) },
+                        Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        Text("Practise on my own, without an account", color = Ax.Fog)
+                    }
                 }
             }
         }
@@ -170,6 +178,7 @@ fun AuthScreen(role: String, onDone: () -> Unit, onBack: () -> Unit) {
         ) {
             Text(if (create) "I already have an account" else "New to Axiom? Create an account", color = Ax.Mist)
         }
+        ServerAddress(api)
         if (BuildConfig.DEMO_LOGINS) {
             Spacer(Modifier.height(24.dp))
             Overline("Test accounts")
@@ -187,6 +196,47 @@ fun AuthScreen(role: String, onDone: () -> Unit, onBack: () -> Unit) {
                         { Text(n) },
                         leadingIcon = { Icon(Icons.Rounded.Bolt, null, tint = Ax.Amber, modifier = Modifier.size(16.dp)) },
                     )
+                }
+            }
+        }
+    }
+}
+
+/** Where Axiom's server is: tucked away, for testing against a computer on the same Wi-Fi or another server. */
+@Composable
+private fun ServerAddress(api: Api) {
+    var open by remember { mutableStateOf(false) }
+    var address by remember { mutableStateOf(api.server) }
+    var saved by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        TextButton({ open = !open }) {
+            Text(
+                if (open) "Hide server address" else "Server: ${api.server.removePrefix("http://").removePrefix("https://")}",
+                color = Ax.Dim,
+            )
+        }
+        AnimatedVisibility(open) {
+            Column {
+                Field(
+                    address,
+                    {
+                        address = it.trim()
+                        saved = false
+                    },
+                    "Server address",
+                    keyboard = KeyboardType.Uri,
+                    icon = Icons.Rounded.Dns,
+                )
+                Text(
+                    "For a test on your Wi-Fi: http:// and your computer's address with :8090, for example http://192.168.1.20:8090",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Ax.Fog,
+                    modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                QuietButton(if (saved) "Saved" else "Use this server", Modifier.fillMaxWidth()) {
+                    api.server = if (address.startsWith("http")) address else "http://$address"
+                    saved = true
                 }
             }
         }
