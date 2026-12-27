@@ -15,74 +15,183 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.utils.io.jvm.javaio.*
-import kotlinx.serialization.json.*
 import java.io.File
 import java.time.Instant
 import java.util.Date
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import kotlinx.serialization.json.*
 
 class Config(
-    val dbUrl: String = env("DB_URL", "jdbc:postgresql://localhost:5432/axiom"), val dbUser: String = env("DB_USER", "axiom"), val dbPassword: String = env("DB_PASSWORD", "axiom"),
-    val jwtSecret: String = env("JWT_SECRET", "dev-only-secret-change-me"), val data: File = File(env("DATA_DIR", "build/data")),
-    val trackCore: String = env("TRACK_CORE", "track-core"), val weatherUrl: String = env("WEATHER_URL", "https://api.open-meteo.com/v1/forecast"),
-    val seed: Boolean = env("SEED", "true") == "true", val port: Int = env("PORT", "8080").toInt(),
+    val dbUrl: String = env("DB_URL", "jdbc:postgresql://localhost:5432/axiom"),
+    val dbUser: String = env("DB_USER", "axiom"),
+    val dbPassword: String = env("DB_PASSWORD", "axiom"),
+    val jwtSecret: String = env("JWT_SECRET", "dev-only-secret-change-me"),
+    val data: File = File(env("DATA_DIR", "build/data")),
+    val trackCore: String = env("TRACK_CORE", "track-core"),
+    val weatherUrl: String = env("WEATHER_URL", "https://api.open-meteo.com/v1/forecast"),
+    val seed: Boolean = env("SEED", "true") == "true",
+    val port: Int = env("PORT", "8080").toInt(),
 )
+
 fun env(k: String, d: String) = System.getenv(k)?.takeIf { it.isNotBlank() } ?: d
 
-fun main() { val c = Config(); embeddedServer(Netty, port = c.port, host = "0.0.0.0") { axiom(c) }.start(wait = true) }
+fun main() {
+    val c = Config()
+    embeddedServer(Netty, port = c.port, host = "0.0.0.0") { axiom(c) }.start(wait = true)
+}
 
 class ApiError(val status: HttpStatusCode, message: String) : Exception(message)
+
 fun bad(m: String): Nothing = throw ApiError(HttpStatusCode.BadRequest, m)
+
 fun notFound(m: String = "Not found."): Nothing = throw ApiError(HttpStatusCode.NotFound, m)
+
 fun forbidden(m: String = "You cannot do that."): Nothing = throw ApiError(HttpStatusCode.Forbidden, m)
 
-suspend fun ApplicationCall.json(v: JsonElement, status: HttpStatusCode = HttpStatusCode.OK) = respondText(v.toString(), ContentType.Application.Json, status)
-suspend fun ApplicationCall.body(): JsonObject = runCatching { Json.parseToJsonElement(receiveText()).jsonObject }.getOrElse { bad("Send a JSON object.") }
+suspend fun ApplicationCall.json(v: JsonElement, status: HttpStatusCode = HttpStatusCode.OK) =
+    respondText(v.toString(), ContentType.Application.Json, status)
+
+suspend fun ApplicationCall.body(): JsonObject =
+    runCatching { Json.parseToJsonElement(receiveText()).jsonObject }.getOrElse { bad("Send a JSON object.") }
+
 fun JsonObject.str(k: String) = this[k]?.jsonPrimitive?.contentOrNull
+
 fun JsonObject.need(k: String) = str(k)?.trim()?.takeIf { it.isNotEmpty() } ?: bad("$k is missing.")
+
 fun ApplicationCall.me(): UUID = UUID.fromString(principal<JWTPrincipal>()!!.subject)
+
 fun ApplicationCall.role(): String = principal<JWTPrincipal>()!!.payload.getClaim("role").asString()
+
 fun uuid(s: String?): UUID = runCatching { UUID.fromString(s) }.getOrElse { notFound() }
 
 fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword)) {
-    db.migrate(); c.data.mkdirs()
-    val engine = Engine(c.trackCore); val weather = Weather(c.weatherUrl); val work = Executors.newFixedThreadPool(2); val coach = Coach()
+    db.migrate()
+    c.data.mkdirs()
+    val engine = Engine(c.trackCore)
+    val weather = Weather(c.weatherUrl)
+    val work = Executors.newFixedThreadPool(2)
+    val coach = Coach()
     val live = ConcurrentHashMap<UUID, ConcurrentHashMap<UUID, JsonObject>>() // session -> rider -> latest live state
     val algorithm = Algorithm.HMAC256(c.jwtSecret)
-    fun token(id: UUID, role: String) = JWT.create().withIssuer("axiom").withSubject(id.toString()).withClaim("role", role).withExpiresAt(Date(System.currentTimeMillis() + 30L * 86400_000)).sign(algorithm)
+    fun token(id: UUID, role: String) =
+        JWT.create()
+            .withIssuer("axiom")
+            .withSubject(id.toString())
+            .withClaim("role", role)
+            .withExpiresAt(Date(System.currentTimeMillis() + 30L * 86400_000))
+            .sign(algorithm)
     fun user(id: Any) = db.one("select id, email, name, role, created_at from users where id = ?", id)
     fun dir(session: UUID) = File(c.data, "sessions/$session").apply { mkdirs() }
-    fun trackFile(id: UUID) = File(c.data, "tracks/$id.json").also { f -> if (!f.exists()) { f.parentFile.mkdirs(); f.writeText(db.one("select map from tracks where id = ?", id)!!["map"].toString()) } }
+    fun trackFile(id: UUID) =
+        File(c.data, "tracks/$id.json").also { f ->
+            if (!f.exists()) {
+                f.parentFile.mkdirs()
+                f.writeText(db.one("select map from tracks where id = ?", id)!!["map"].toString())
+            }
+        }
 
-    install(CallLogging); install(CORS) { anyHost(); allowHeader(HttpHeaders.Authorization); allowHeader(HttpHeaders.ContentType); HttpMethod.DefaultMethods.forEach { allowMethod(it) } }
+    install(CallLogging)
+    install(CORS) {
+        anyHost()
+        allowHeader(HttpHeaders.Authorization)
+        allowHeader(HttpHeaders.ContentType)
+        HttpMethod.DefaultMethods.forEach { allowMethod(it) }
+    }
     install(StatusPages) {
         exception<ApiError> { call, e -> call.json(buildJsonObject { put("error", e.message) }, e.status) }
-        exception<IllegalArgumentException> { call, e -> call.json(buildJsonObject { put("error", e.message ?: "That did not work.") }, HttpStatusCode.BadRequest) }
-        exception<Throwable> { call, e -> call.application.log.error("failed", e); call.json(buildJsonObject { put("error", "Something went wrong on the server.") }, HttpStatusCode.InternalServerError) }
+        exception<IllegalArgumentException> { call, e ->
+            call.json(buildJsonObject { put("error", e.message ?: "That did not work.") }, HttpStatusCode.BadRequest)
+        }
+        exception<Throwable> { call, e ->
+            call.application.log.error("failed", e)
+            call.json(buildJsonObject { put("error", "Something went wrong on the server.") }, HttpStatusCode.InternalServerError)
+        }
     }
-    install(Authentication) { jwt { verifier(JWT.require(algorithm).withIssuer("axiom").build()); validate { cred -> cred.payload.subject?.let { JWTPrincipal(cred.payload) } } } }
+    install(Authentication) {
+        jwt {
+            verifier(JWT.require(algorithm).withIssuer("axiom").build())
+            validate { cred -> cred.payload.subject?.let { JWTPrincipal(cred.payload) } }
+        }
+    }
 
     // --- sessions: who may see and change them ---
-    fun session(id: UUID) = db.one("select s.*, t.name as track_name, t.lat, t.lon, t.length_m, t.owner_id as track_owner, u.name as host_name from sessions s join tracks t on t.id = s.track_id join users u on u.id = s.host_id where s.id = ?", id) ?: notFound("No such session.")
-    fun riders(id: UUID) = db.rows("select r.user_id, u.name, r.kart, r.status, r.best_lap, r.laps, r.summary, r.error, r.joined_at from session_riders r join users u on u.id = r.user_id where r.session_id = ? order by r.best_lap nulls last, r.joined_at", id)
-    fun canSee(s: JsonObject, me: UUID) = s.str("hostId") == "$me" || s.str("trackOwner") == "$me" || db.one("select 1 from session_riders where session_id = ? and user_id = ?", uuid(s.str("id")), me) != null
-    fun host(s: JsonObject, me: UUID) { if (s.str("hostId") != "$me") forbidden("Only the person who started this session can do that.") }
-    fun full(id: UUID, me: UUID): JsonObject { val s = session(id); if (!canSee(s, me)) forbidden(); val r = riders(id); val best = r.mapNotNull { it["bestLap"]?.jsonPrimitive?.doubleOrNull }.minOrNull()
-        return buildJsonObject { s.forEach { (k, v) -> put(k, v) }; put("joinUrl", "axiom://join/${s.str("code")}")
-            put("riders", JsonArray(r.mapIndexed { i, x -> buildJsonObject { x.forEach { (k, v) -> put(k, v) }; put("position", i + 1); x["bestLap"]?.jsonPrimitive?.doubleOrNull?.let { b -> put("gap", best?.let { b - it }) }; put("live", live[id]?.get(uuid(x.str("userId"))) ?: JsonNull) } })) } }
-
-    fun process(session: UUID, rider: UUID, rec: File) = work.execute {
-        runCatching {
-            val s = session(session); val report = engine.process(rec, trackFile(uuid(s.str("trackId")))); File(dir(session), "$rider.json").writeText(report.toString())
-            val laps = report["laps"]!!.jsonArray; val best = laps.mapNotNull { it.jsonObject["time"]?.jsonPrimitive?.doubleOrNull }.minOrNull()
-            val sp = report["trace"]!!.jsonObject["speed"]!!.jsonArray.map { it.jsonPrimitive.double }
-            val summary = buildJsonObject { put("top_kmh", (sp.maxOrNull() ?: 0.0) * 3.6); put("laps", laps.size); put("tips", report["tips"] ?: JsonArray(emptyList())); put("quality", report["quality"] ?: JsonNull) }
-            db.exec("update session_riders set status = 'processed', best_lap = ?, laps = ?, summary = ?, error = null where session_id = ? and user_id = ?", best, laps, summary, session, rider)
-            File(dir(session), "replay.json").delete()
-        }.onFailure { e -> db.exec("update session_riders set status = 'failed', error = ? where session_id = ? and user_id = ?", e.message ?: "failed", session, rider) }
+    fun session(id: UUID) =
+        db.one(
+            "select s.*, t.name as track_name, t.lat, t.lon, t.length_m, t.owner_id as track_owner, u.name as host_name from sessions s join tracks t on t.id = s.track_id join users u on u.id = s.host_id where s.id = ?",
+            id,
+        ) ?: notFound("No such session.")
+    fun riders(id: UUID) =
+        db.rows(
+            "select r.user_id, u.name, r.kart, r.status, r.best_lap, r.laps, r.summary, r.error, r.joined_at from session_riders r join users u on u.id = r.user_id where r.session_id = ? order by r.best_lap nulls last, r.joined_at",
+            id,
+        )
+    fun canSee(s: JsonObject, me: UUID) =
+        s.str("hostId") == "$me" ||
+            s.str("trackOwner") == "$me" ||
+            db.one("select 1 from session_riders where session_id = ? and user_id = ?", uuid(s.str("id")), me) != null
+    fun host(s: JsonObject, me: UUID) {
+        if (s.str("hostId") != "$me") forbidden("Only the person who started this session can do that.")
     }
+    fun full(id: UUID, me: UUID): JsonObject {
+        val s = session(id)
+        if (!canSee(s, me)) forbidden()
+        val r = riders(id)
+        val best = r.mapNotNull { it["bestLap"]?.jsonPrimitive?.doubleOrNull }.minOrNull()
+        return buildJsonObject {
+            s.forEach { (k, v) -> put(k, v) }
+            put("joinUrl", "axiom://join/${s.str("code")}")
+            put(
+                "riders",
+                JsonArray(
+                    r.mapIndexed { i, x ->
+                        buildJsonObject {
+                            x.forEach { (k, v) -> put(k, v) }
+                            put("position", i + 1)
+                            x["bestLap"]?.jsonPrimitive?.doubleOrNull?.let { b -> put("gap", best?.let { b - it }) }
+                            put("live", live[id]?.get(uuid(x.str("userId"))) ?: JsonNull)
+                        }
+                    }
+                ),
+            )
+        }
+    }
+
+    fun process(session: UUID, rider: UUID, rec: File) =
+        work.execute {
+            runCatching {
+                    val s = session(session)
+                    val report = engine.process(rec, trackFile(uuid(s.str("trackId"))))
+                    File(dir(session), "$rider.json").writeText(report.toString())
+                    val laps = report["laps"]!!.jsonArray
+                    val best = laps.mapNotNull { it.jsonObject["time"]?.jsonPrimitive?.doubleOrNull }.minOrNull()
+                    val sp = report["trace"]!!.jsonObject["speed"]!!.jsonArray.map { it.jsonPrimitive.double }
+                    val summary = buildJsonObject {
+                        put("top_kmh", (sp.maxOrNull() ?: 0.0) * 3.6)
+                        put("laps", laps.size)
+                        put("tips", report["tips"] ?: JsonArray(emptyList()))
+                        put("quality", report["quality"] ?: JsonNull)
+                    }
+                    db.exec(
+                        "update session_riders set status = 'processed', best_lap = ?, laps = ?, summary = ?, error = null where session_id = ? and user_id = ?",
+                        best,
+                        laps,
+                        summary,
+                        session,
+                        rider,
+                    )
+                    File(dir(session), "replay.json").delete()
+                }
+                .onFailure { e ->
+                    db.exec(
+                        "update session_riders set status = 'failed', error = ? where session_id = ? and user_id = ?",
+                        e.message ?: "failed",
+                        session,
+                        rider,
+                    )
+                }
+        }
 
     if (c.seed) Seed(db, engine, weather, c, ::process).run()
 
@@ -91,115 +200,374 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword)) {
         get("/health") { call.json(buildJsonObject { put("ok", true) }) }
         route("/api") {
             post("/auth/register") {
-                val b = call.body(); val email = b.need("email").lowercase(); val pw = b.need("password"); val role = b.need("role")
-                if (role !in setOf("owner", "rider")) bad("role must be owner or rider."); if (pw.length < 8) bad("The password must be at least 8 characters."); if (!email.contains('@')) bad("That is not an email address.")
-                if (db.one("select 1 from users where email = ?", email) != null) throw ApiError(HttpStatusCode.Conflict, "An account with that email already exists.")
-                val u = db.one("insert into users(email, name, role, pass_hash) values (?, ?, ?, ?) returning id, email, name, role", email, b.need("name"), role, Passwords.hash(pw))!!
-                call.json(buildJsonObject { put("token", token(uuid(u.str("id")), role)); put("user", u) }, HttpStatusCode.Created)
+                val b = call.body()
+                val email = b.need("email").lowercase()
+                val pw = b.need("password")
+                val role = b.need("role")
+                if (role !in setOf("owner", "rider")) bad("role must be owner or rider.")
+                if (pw.length < 8) bad("The password must be at least 8 characters.")
+                if (!email.contains('@')) bad("That is not an email address.")
+                if (db.one("select 1 from users where email = ?", email) != null)
+                    throw ApiError(HttpStatusCode.Conflict, "An account with that email already exists.")
+                val u =
+                    db.one(
+                        "insert into users(email, name, role, pass_hash) values (?, ?, ?, ?) returning id, email, name, role",
+                        email,
+                        b.need("name"),
+                        role,
+                        Passwords.hash(pw),
+                    )!!
+                call.json(
+                    buildJsonObject {
+                        put("token", token(uuid(u.str("id")), role))
+                        put("user", u)
+                    },
+                    HttpStatusCode.Created,
+                )
             }
             post("/auth/login") {
-                val b = call.body(); val u = db.one("select * from users where email = ?", b.need("email").lowercase())
-                if (u == null || !Passwords.check(b.need("password"), u.str("passHash")!!)) throw ApiError(HttpStatusCode.Unauthorized, "Wrong email or password.")
-                call.json(buildJsonObject { put("token", token(uuid(u.str("id")), u.str("role")!!)); put("user", user(uuid(u.str("id")))!!) })
+                val b = call.body()
+                val u = db.one("select * from users where email = ?", b.need("email").lowercase())
+                if (u == null || !Passwords.check(b.need("password"), u.str("passHash")!!))
+                    throw ApiError(HttpStatusCode.Unauthorized, "Wrong email or password.")
+                call.json(
+                    buildJsonObject {
+                        put("token", token(uuid(u.str("id")), u.str("role")!!))
+                        put("user", user(uuid(u.str("id")))!!)
+                    }
+                )
             }
             authenticate {
                 get("/me") { call.json(user(call.me()) ?: notFound()) }
 
                 // --- tracks ---
-                get("/tracks") { call.json(JsonArray(db.rows("select t.id, t.name, t.city, t.lat, t.lon, t.length_m, t.width_m, t.source, t.owner_id, u.name as owner_name, u.role = 'owner' as official, (select count(*) from sessions s where s.track_id = t.id) as sessions from tracks t join users u on u.id = t.owner_id order by official desc, t.name"))) }
+                get("/tracks") {
+                    call.json(
+                        JsonArray(
+                            db.rows(
+                                "select t.id, t.name, t.city, t.lat, t.lon, t.length_m, t.width_m, t.source, t.owner_id, u.name as owner_name, u.role = 'owner' as official, (select count(*) from sessions s where s.track_id = t.id) as sessions from tracks t join users u on u.id = t.owner_id order by official desc, t.name"
+                            )
+                        )
+                    )
+                }
                 post("/tracks/import") {
-                    val q = call.request.queryParameters; val name = q["name"]?.trim()?.takeIf { it.isNotEmpty() } ?: bad("name is missing.")
-                    val tmp = File.createTempFile("track", ".upload"); call.receiveChannel().toInputStream().use { i -> tmp.outputStream().use { i.copyTo(it) } }
-                    if (tmp.length() == 0L) bad("The file is empty."); if (tmp.length() > 20_000_000) bad("The file is too big.")
-                    val map = try { engine.import(tmp, name, q["width"]?.toDoubleOrNull(), q["direction"]?.let { it == "clockwise" }) } finally { tmp.delete() }
-                    val imp = map["import"]?.jsonObject; val o = map["origin"]!!.jsonArray
-                    val row = db.one("insert into tracks(owner_id, name, city, lat, lon, length_m, width_m, source, map) values (?,?,?,?,?,?,?,?,?) returning id, name, city, lat, lon, length_m, width_m, source",
-                        call.me(), name, q["city"] ?: "", o[0].jsonPrimitive.double, o[1].jsonPrimitive.double, imp?.get("length_m")?.jsonPrimitive?.double ?: 0.0, imp?.get("width_m")?.jsonPrimitive?.double ?: 0.0, imp?.str("source") ?: "track", map)!!
+                    val q = call.request.queryParameters
+                    val name = q["name"]?.trim()?.takeIf { it.isNotEmpty() } ?: bad("name is missing.")
+                    val tmp = File.createTempFile("track", ".upload")
+                    call.receiveChannel().toInputStream().use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                    if (tmp.length() == 0L) bad("The file is empty.")
+                    if (tmp.length() > 20_000_000) bad("The file is too big.")
+                    val map =
+                        try {
+                            engine.import(tmp, name, q["width"]?.toDoubleOrNull(), q["direction"]?.let { it == "clockwise" })
+                        } finally {
+                            tmp.delete()
+                        }
+                    val imp = map["import"]?.jsonObject
+                    val o = map["origin"]!!.jsonArray
+                    val row =
+                        db.one(
+                            "insert into tracks(owner_id, name, city, lat, lon, length_m, width_m, source, map) values (?,?,?,?,?,?,?,?,?) returning id, name, city, lat, lon, length_m, width_m, source",
+                            call.me(),
+                            name,
+                            q["city"] ?: "",
+                            o[0].jsonPrimitive.double,
+                            o[1].jsonPrimitive.double,
+                            imp?.get("length_m")?.jsonPrimitive?.double ?: 0.0,
+                            imp?.get("width_m")?.jsonPrimitive?.double ?: 0.0,
+                            imp?.str("source") ?: "track",
+                            map,
+                        )!!
                     call.json(row, HttpStatusCode.Created)
                 }
-                get("/tracks/{id}") { call.json(db.one("select id, name, city, lat, lon, length_m, width_m, source, owner_id from tracks where id = ?", uuid(call.parameters["id"])) ?: notFound()) }
-                get("/tracks/{id}/map") { call.json(db.one("select map from tracks where id = ?", uuid(call.parameters["id"]))?.get("map") ?: notFound()) }
+                get("/tracks/{id}") {
+                    call.json(
+                        db.one(
+                            "select id, name, city, lat, lon, length_m, width_m, source, owner_id from tracks where id = ?",
+                            uuid(call.parameters["id"]),
+                        ) ?: notFound()
+                    )
+                }
+                get("/tracks/{id}/map") {
+                    call.json(db.one("select map from tracks where id = ?", uuid(call.parameters["id"]))?.get("map") ?: notFound())
+                }
                 get("/tracks/{id}/sessions") { // previous races at this track: the owner sees all of them, others their own
-                    val t = uuid(call.parameters["id"]); val own = db.one("select 1 from tracks where id = ? and owner_id = ?", t, call.me()) != null
-                    call.json(JsonArray(db.rows("select s.id, s.title, s.kind, s.status, s.code, s.created_at, s.ended_at, s.weather, (select count(*) from session_riders r where r.session_id = s.id) as riders, (select min(best_lap) from session_riders r where r.session_id = s.id) as best_lap from sessions s where s.track_id = ? and (? or s.host_id = ? or exists (select 1 from session_riders r where r.session_id = s.id and r.user_id = ?)) order by s.created_at desc", t, own, call.me(), call.me())))
+                    val t = uuid(call.parameters["id"])
+                    val own = db.one("select 1 from tracks where id = ? and owner_id = ?", t, call.me()) != null
+                    call.json(
+                        JsonArray(
+                            db.rows(
+                                "select s.id, s.title, s.kind, s.status, s.code, s.created_at, s.ended_at, s.weather, (select count(*) from session_riders r where r.session_id = s.id) as riders, (select min(best_lap) from session_riders r where r.session_id = s.id) as best_lap from sessions s where s.track_id = ? and (? or s.host_id = ? or exists (select 1 from session_riders r where r.session_id = s.id and r.user_id = ?)) order by s.created_at desc",
+                                t,
+                                own,
+                                call.me(),
+                                call.me(),
+                            )
+                        )
+                    )
                 }
                 get("/tracks/{id}/leaderboard") {
-                    call.json(JsonArray(db.rows("select u.name, min(r.best_lap) as best_lap, count(distinct r.session_id) as sessions from session_riders r join sessions s on s.id = r.session_id join users u on u.id = r.user_id where s.track_id = ? and r.best_lap is not null group by u.name order by best_lap limit 50", uuid(call.parameters["id"]))))
+                    call.json(
+                        JsonArray(
+                            db.rows(
+                                "select u.name, min(r.best_lap) as best_lap, count(distinct r.session_id) as sessions from session_riders r join sessions s on s.id = r.session_id join users u on u.id = r.user_id where s.track_id = ? and r.best_lap is not null group by u.name order by best_lap limit 50",
+                                uuid(call.parameters["id"]),
+                            )
+                        )
+                    )
                 }
 
                 // --- sessions ---
                 post("/sessions") {
-                    val b = call.body(); val t = uuid(b.need("trackId")); db.one("select 1 from tracks where id = ?", t) ?: notFound("No such track.")
-                    val room = b.str("roomId")?.let { uuid(it) }?.also { r -> db.one("select 1 from room_members where room_id = ? and user_id = ?", r, call.me()) ?: forbidden("You are not in that room.") }
+                    val b = call.body()
+                    val t = uuid(b.need("trackId"))
+                    db.one("select 1 from tracks where id = ?", t) ?: notFound("No such track.")
+                    val room =
+                        b.str("roomId")
+                            ?.let { uuid(it) }
+                            ?.also { r ->
+                                db.one("select 1 from room_members where room_id = ? and user_id = ?", r, call.me())
+                                    ?: forbidden("You are not in that room.")
+                            }
                     val kind = if (call.role() == "owner") "track" else "friends"
-                    val s = db.one("insert into sessions(kind, host_id, track_id, room_id, code, title) values (?,?,?,?,?,?) returning id", kind, call.me(), t, room, Codes.next(), b.str("title")?.takeIf { it.isNotBlank() } ?: "Session")!!
-                    val id = uuid(s.str("id")); if (kind == "friends") db.exec("insert into session_riders(session_id, user_id) values (?, ?)", id, call.me()) // the host drives too
+                    val s =
+                        db.one(
+                            "insert into sessions(kind, host_id, track_id, room_id, code, title) values (?,?,?,?,?,?) returning id",
+                            kind,
+                            call.me(),
+                            t,
+                            room,
+                            Codes.next(),
+                            b.str("title")?.takeIf { it.isNotBlank() } ?: "Session",
+                        )!!
+                    val id = uuid(s.str("id"))
+                    if (kind == "friends")
+                        db.exec("insert into session_riders(session_id, user_id) values (?, ?)", id, call.me()) // the host drives too
                     call.json(full(id, call.me()), HttpStatusCode.Created)
                 }
                 get("/sessions") {
-                    call.json(JsonArray(db.rows("select s.id, s.title, s.kind, s.status, s.code, s.created_at, s.ended_at, t.name as track_name, s.track_id, s.host_id = ? as hosting, (select count(*) from session_riders r where r.session_id = s.id) as riders, (select best_lap from session_riders r where r.session_id = s.id and r.user_id = ?) as my_best from sessions s join tracks t on t.id = s.track_id where s.host_id = ? or exists (select 1 from session_riders r where r.session_id = s.id and r.user_id = ?) order by s.created_at desc limit 100", call.me(), call.me(), call.me(), call.me())))
+                    call.json(
+                        JsonArray(
+                            db.rows(
+                                "select s.id, s.title, s.kind, s.status, s.code, s.created_at, s.ended_at, t.name as track_name, s.track_id, s.host_id = ? as hosting, (select count(*) from session_riders r where r.session_id = s.id) as riders, (select best_lap from session_riders r where r.session_id = s.id and r.user_id = ?) as my_best from sessions s join tracks t on t.id = s.track_id where s.host_id = ? or exists (select 1 from session_riders r where r.session_id = s.id and r.user_id = ?) order by s.created_at desc limit 100",
+                                call.me(),
+                                call.me(),
+                                call.me(),
+                                call.me(),
+                            )
+                        )
+                    )
                 }
                 get("/sessions/{id}") { call.json(full(uuid(call.parameters["id"]), call.me())) }
                 post("/sessions/join") {
-                    val code = call.body().need("code").uppercase().removePrefix("AXIOM://JOIN/").trim(); val s = db.one("select id, status from sessions where code = ?", code) ?: notFound("No session with that code.")
+                    val code = call.body().need("code").uppercase().removePrefix("AXIOM://JOIN/").trim()
+                    val s = db.one("select id, status from sessions where code = ?", code) ?: notFound("No session with that code.")
                     if (s.str("status") == "finished") bad("That session has ended.")
-                    db.exec("insert into session_riders(session_id, user_id) values (?, ?) on conflict do nothing", uuid(s.str("id")), call.me()); call.json(full(uuid(s.str("id")), call.me()))
+                    db.exec(
+                        "insert into session_riders(session_id, user_id) values (?, ?) on conflict do nothing",
+                        uuid(s.str("id")),
+                        call.me(),
+                    )
+                    call.json(full(uuid(s.str("id")), call.me()))
                 }
                 post("/sessions/{id}/riders") { // the host adds someone by email
-                    val id = uuid(call.parameters["id"]); host(session(id), call.me()); val u = db.one("select id from users where email = ?", call.body().need("email").lowercase()) ?: notFound("Nobody has an Axiom account with that email.")
-                    db.exec("insert into session_riders(session_id, user_id) values (?, ?) on conflict do nothing", id, uuid(u.str("id"))); call.json(full(id, call.me()))
+                    val id = uuid(call.parameters["id"])
+                    host(session(id), call.me())
+                    val u =
+                        db.one("select id from users where email = ?", call.body().need("email").lowercase())
+                            ?: notFound("Nobody has an Axiom account with that email.")
+                    db.exec("insert into session_riders(session_id, user_id) values (?, ?) on conflict do nothing", id, uuid(u.str("id")))
+                    call.json(full(id, call.me()))
                 }
-                post("/sessions/{id}/start") { val id = uuid(call.parameters["id"]); host(session(id), call.me()); db.exec("update sessions set status = 'live', started_at = coalesce(started_at, now()) where id = ? and status = 'open'", id); call.json(full(id, call.me())) }
+                post("/sessions/{id}/start") {
+                    val id = uuid(call.parameters["id"])
+                    host(session(id), call.me())
+                    db.exec(
+                        "update sessions set status = 'live', started_at = coalesce(started_at, now()) where id = ? and status = 'open'",
+                        id,
+                    )
+                    call.json(full(id, call.me()))
+                }
                 post("/sessions/{id}/end") {
-                    val id = uuid(call.parameters["id"]); val s = session(id); host(s, call.me())
-                    val w = weather.at(s["lat"]!!.jsonPrimitive.double, s["lon"]!!.jsonPrimitive.double, s.str("startedAt")?.let(Instant::parse) ?: Instant.now())
-                    db.exec("update sessions set status = 'finished', ended_at = now(), started_at = coalesce(started_at, now()), weather = ? where id = ?", w, id); call.json(full(id, call.me()))
+                    val id = uuid(call.parameters["id"])
+                    val s = session(id)
+                    host(s, call.me())
+                    val w =
+                        weather.at(
+                            s["lat"]!!.jsonPrimitive.double,
+                            s["lon"]!!.jsonPrimitive.double,
+                            s.str("startedAt")?.let(Instant::parse) ?: Instant.now(),
+                        )
+                    db.exec(
+                        "update sessions set status = 'finished', ended_at = now(), started_at = coalesce(started_at, now()), weather = ? where id = ?",
+                        w,
+                        id,
+                    )
+                    call.json(full(id, call.me()))
                 }
                 post("/sessions/{id}/live") { // a rider's live timing, about once a second
-                    val id = uuid(call.parameters["id"]); val b = call.body(); db.one("select 1 from session_riders where session_id = ? and user_id = ?", id, call.me()) ?: forbidden()
-                    live.getOrPut(id) { ConcurrentHashMap() }[call.me()] = buildJsonObject { b.forEach { (k, v) -> put(k, v) }; put("at", Instant.now().toString()) }
-                    db.exec("update session_riders set status = 'driving' where session_id = ? and user_id = ? and status in ('joined','ready')", id, call.me()); call.json(buildJsonObject { put("ok", true) })
+                    val id = uuid(call.parameters["id"])
+                    val b = call.body()
+                    db.one("select 1 from session_riders where session_id = ? and user_id = ?", id, call.me()) ?: forbidden()
+                    live.getOrPut(id) { ConcurrentHashMap() }[call.me()] = buildJsonObject {
+                        b.forEach { (k, v) -> put(k, v) }
+                        put("at", Instant.now().toString())
+                    }
+                    db.exec(
+                        "update session_riders set status = 'driving' where session_id = ? and user_id = ? and status in ('joined','ready')",
+                        id,
+                        call.me(),
+                    )
+                    call.json(buildJsonObject { put("ok", true) })
                 }
-                get("/sessions/{id}/live") { val id = uuid(call.parameters["id"]); if (!canSee(session(id), call.me())) forbidden(); call.json(JsonObject(live[id].orEmpty().mapKeys { it.key.toString() })) }
+                get("/sessions/{id}/live") {
+                    val id = uuid(call.parameters["id"])
+                    if (!canSee(session(id), call.me())) forbidden()
+                    call.json(JsonObject(live[id].orEmpty().mapKeys { it.key.toString() }))
+                }
                 put("/sessions/{id}/recording") {
-                    val id = uuid(call.parameters["id"]); db.one("select 1 from session_riders where session_id = ? and user_id = ?", id, call.me()) ?: forbidden("Join the session first.")
-                    val f = File(dir(id), "${call.me()}.trk"); call.receiveChannel().toInputStream().use { i -> f.outputStream().use { i.copyTo(it) } }; if (f.length() < 100) bad("The recording is empty.")
-                    db.exec("update session_riders set status = 'uploaded' where session_id = ? and user_id = ?", id, call.me()); process(id, call.me(), f); call.json(buildJsonObject { put("ok", true); put("bytes", f.length()) }, HttpStatusCode.Accepted)
+                    val id = uuid(call.parameters["id"])
+                    db.one("select 1 from session_riders where session_id = ? and user_id = ?", id, call.me())
+                        ?: forbidden("Join the session first.")
+                    val f = File(dir(id), "${call.me()}.trk")
+                    call.receiveChannel().toInputStream().use { i -> f.outputStream().use { i.copyTo(it) } }
+                    if (f.length() < 100) bad("The recording is empty.")
+                    db.exec("update session_riders set status = 'uploaded' where session_id = ? and user_id = ?", id, call.me())
+                    process(id, call.me(), f)
+                    call.json(
+                        buildJsonObject {
+                            put("ok", true)
+                            put("bytes", f.length())
+                        },
+                        HttpStatusCode.Accepted,
+                    )
                 }
                 get("/sessions/{id}/riders/{user}/report") {
-                    val id = uuid(call.parameters["id"]); if (!canSee(session(id), call.me())) forbidden(); val f = File(dir(id), "${uuid(call.parameters["user"])}.json"); if (!f.exists()) notFound("Not processed yet.")
+                    val id = uuid(call.parameters["id"])
+                    if (!canSee(session(id), call.me())) forbidden()
+                    val f = File(dir(id), "${uuid(call.parameters["user"])}.json")
+                    if (!f.exists()) notFound("Not processed yet.")
                     call.respondFile(f)
                 }
                 get("/sessions/{id}/coach") { // this rider's session in plain words; kept once written
-                    val id = uuid(call.parameters["id"]); val r = db.one("select r.laps, r.summary, u.name from session_riders r join users u on u.id = r.user_id where r.session_id = ? and r.user_id = ?", id, call.me()) ?: forbidden()
-                    val f = File(dir(id), "coach-${call.me()}.json"); if (f.exists()) return@get call.respondFile(f)
-                    val facts = coach.facts(r.str("name")!!, r["laps"] as? JsonArray ?: JsonArray(emptyList()), (r["summary"] as? JsonObject)?.get("tips") as? JsonArray ?: JsonArray(emptyList()))
-                    val (text, source) = coach.words(facts); val out = buildJsonObject { put("text", text); put("source", source); put("facts", JsonArray(facts.map(::JsonPrimitive))) }
-                    if (facts.isNotEmpty()) f.writeText(out.toString()); call.json(out)
+                    val id = uuid(call.parameters["id"])
+                    val r =
+                        db.one(
+                            "select r.laps, r.summary, u.name from session_riders r join users u on u.id = r.user_id where r.session_id = ? and r.user_id = ?",
+                            id,
+                            call.me(),
+                        ) ?: forbidden()
+                    val f = File(dir(id), "coach-${call.me()}.json")
+                    if (f.exists()) return@get call.respondFile(f)
+                    val facts =
+                        coach.facts(
+                            r.str("name")!!,
+                            r["laps"] as? JsonArray ?: JsonArray(emptyList()),
+                            (r["summary"] as? JsonObject)?.get("tips") as? JsonArray ?: JsonArray(emptyList()),
+                        )
+                    val (text, source) = coach.words(facts)
+                    val out = buildJsonObject {
+                        put("text", text)
+                        put("source", source)
+                        put("facts", JsonArray(facts.map(::JsonPrimitive)))
+                    }
+                    if (facts.isNotEmpty()) f.writeText(out.toString())
+                    call.json(out)
                 }
                 get("/sessions/{id}/replay") {
-                    val id = uuid(call.parameters["id"]); val s = session(id); if (!canSee(s, call.me())) forbidden(); val f = File(dir(id), "replay.json")
+                    val id = uuid(call.parameters["id"])
+                    val s = session(id)
+                    if (!canSee(s, call.me())) forbidden()
+                    val f = File(dir(id), "replay.json")
                     if (!f.exists()) {
-                        val done = riders(id).filter { it.str("status") == "processed" && File(dir(id), "${it.str("userId")}.json").exists() }; if (done.isEmpty()) notFound("No processed recordings yet.")
+                        val done =
+                            riders(id).filter { it.str("status") == "processed" && File(dir(id), "${it.str("userId")}.json").exists() }
+                        if (done.isEmpty()) notFound("No processed recordings yet.")
                         val map = Json.parseToJsonElement(trackFile(uuid(s.str("trackId"))).readText()).jsonObject
-                        f.writeText(Replay.build(s.str("title")!!, map, s["weather"], done.map { Replay.Rider(it.str("userId")!!, it.str("name")!!, it.str("kart") ?: "", Json.parseToJsonElement(File(dir(id), "${it.str("userId")}.json").readText()).jsonObject) }).toString())
+                        f.writeText(
+                            Replay.build(
+                                    s.str("title")!!,
+                                    map,
+                                    s["weather"],
+                                    done.map {
+                                        Replay.Rider(
+                                            it.str("userId")!!,
+                                            it.str("name")!!,
+                                            it.str("kart") ?: "",
+                                            Json.parseToJsonElement(File(dir(id), "${it.str("userId")}.json").readText()).jsonObject,
+                                        )
+                                    },
+                                )
+                                .toString()
+                        )
                     }
                     call.respondFile(f)
                 }
 
                 // --- rooms: friends who compete over many sessions ---
-                post("/rooms") { val r = db.one("insert into rooms(owner_id, name, code) values (?, ?, ?) returning id", call.me(), call.body().need("name"), Codes.next())!!; db.exec("insert into room_members(room_id, user_id) values (?, ?)", uuid(r.str("id")), call.me()); call.json(room(db, uuid(r.str("id"))), HttpStatusCode.Created) }
-                post("/rooms/join") { val r = db.one("select id from rooms where code = ?", call.body().need("code").uppercase()) ?: notFound("No room with that code."); db.exec("insert into room_members(room_id, user_id) values (?, ?) on conflict do nothing", uuid(r.str("id")), call.me()); call.json(room(db, uuid(r.str("id")))) }
-                get("/rooms") { call.json(JsonArray(db.rows("select r.id, r.name, r.code, (select count(*) from room_members m where m.room_id = r.id) as members from rooms r join room_members m on m.room_id = r.id where m.user_id = ? order by r.created_at desc", call.me()))) }
-                get("/rooms/{id}") { val id = uuid(call.parameters["id"]); db.one("select 1 from room_members where room_id = ? and user_id = ?", id, call.me()) ?: forbidden(); call.json(room(db, id)) }
+                post("/rooms") {
+                    val r =
+                        db.one(
+                            "insert into rooms(owner_id, name, code) values (?, ?, ?) returning id",
+                            call.me(),
+                            call.body().need("name"),
+                            Codes.next(),
+                        )!!
+                    db.exec("insert into room_members(room_id, user_id) values (?, ?)", uuid(r.str("id")), call.me())
+                    call.json(room(db, uuid(r.str("id"))), HttpStatusCode.Created)
+                }
+                post("/rooms/join") {
+                    val r =
+                        db.one("select id from rooms where code = ?", call.body().need("code").uppercase())
+                            ?: notFound("No room with that code.")
+                    db.exec("insert into room_members(room_id, user_id) values (?, ?) on conflict do nothing", uuid(r.str("id")), call.me())
+                    call.json(room(db, uuid(r.str("id"))))
+                }
+                get("/rooms") {
+                    call.json(
+                        JsonArray(
+                            db.rows(
+                                "select r.id, r.name, r.code, (select count(*) from room_members m where m.room_id = r.id) as members from rooms r join room_members m on m.room_id = r.id where m.user_id = ? order by r.created_at desc",
+                                call.me(),
+                            )
+                        )
+                    )
+                }
+                get("/rooms/{id}") {
+                    val id = uuid(call.parameters["id"])
+                    db.one("select 1 from room_members where room_id = ? and user_id = ?", id, call.me()) ?: forbidden()
+                    call.json(room(db, id))
+                }
             }
         }
     }
 }
 
 fun room(db: Db, id: UUID) = buildJsonObject {
-    val r = db.one("select id, name, code, owner_id from rooms where id = ?", id) ?: notFound(); r.forEach { (k, v) -> put(k, v) }
-    put("members", JsonArray(db.rows("select u.id, u.name from room_members m join users u on u.id = m.user_id where m.room_id = ? order by m.joined_at", id)))
-    put("sessions", JsonArray(db.rows("select s.id, s.title, s.status, s.created_at, t.name as track_name from sessions s join tracks t on t.id = s.track_id where s.room_id = ? order by s.created_at desc", id)))
-    put("leaderboard", JsonArray(db.rows("select u.name, t.name as track_name, min(r.best_lap) as best_lap from session_riders r join sessions s on s.id = r.session_id join users u on u.id = r.user_id join tracks t on t.id = s.track_id where s.room_id = ? and r.best_lap is not null group by u.name, t.name order by t.name, best_lap", id)))
+    val r = db.one("select id, name, code, owner_id from rooms where id = ?", id) ?: notFound()
+    r.forEach { (k, v) -> put(k, v) }
+    put(
+        "members",
+        JsonArray(
+            db.rows("select u.id, u.name from room_members m join users u on u.id = m.user_id where m.room_id = ? order by m.joined_at", id)
+        ),
+    )
+    put(
+        "sessions",
+        JsonArray(
+            db.rows(
+                "select s.id, s.title, s.status, s.created_at, t.name as track_name from sessions s join tracks t on t.id = s.track_id where s.room_id = ? order by s.created_at desc",
+                id,
+            )
+        ),
+    )
+    put(
+        "leaderboard",
+        JsonArray(
+            db.rows(
+                "select u.name, t.name as track_name, min(r.best_lap) as best_lap from session_riders r join sessions s on s.id = r.session_id join users u on u.id = r.user_id join tracks t on t.id = s.track_id where s.room_id = ? and r.best_lap is not null group by u.name, t.name order by t.name, best_lap",
+                id,
+            )
+        ),
+    )
 }

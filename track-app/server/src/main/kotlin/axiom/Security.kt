@@ -9,10 +9,16 @@ import javax.crypto.spec.PBEKeySpec
 object Passwords {
     private const val ROUNDS = 210_000
     private val random = SecureRandom()
+
     fun hash(password: String, salt: ByteArray = ByteArray(16).also(random::nextBytes), rounds: Int = ROUNDS): String {
-        val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(PBEKeySpec(password.toCharArray(), salt, rounds, 256)).encoded
-        val b = Base64.getEncoder(); return "$rounds:${b.encodeToString(salt)}:${b.encodeToString(key)}"
+        val key =
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(PBEKeySpec(password.toCharArray(), salt, rounds, 256))
+                .encoded
+        val b = Base64.getEncoder()
+        return "$rounds:${b.encodeToString(salt)}:${b.encodeToString(key)}"
     }
+
     fun check(password: String, stored: String): Boolean {
         val (r, s, h) = stored.split(":").takeIf { it.size == 3 } ?: return false
         val again = hash(password, Base64.getDecoder().decode(s), r.toInt()).substringAfterLast(":")
@@ -24,5 +30,6 @@ object Passwords {
 object Codes {
     private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     private val random = SecureRandom()
+
     fun next(length: Int = 6) = String(CharArray(length) { ALPHABET[random.nextInt(ALPHABET.length)] })
 }

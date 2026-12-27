@@ -2,6 +2,7 @@ plugins {
     kotlin("jvm") version "2.2.10"
     kotlin("plugin.serialization") version "2.2.10"
     application
+    id("com.diffplug.spotless") version "7.2.1"
 }
 
 group = "app.axiom"
@@ -27,3 +28,5 @@ dependencies {
     testImplementation("io.ktor:ktor-server-test-host:$ktor")
 }
 tasks.test { useJUnitPlatform(); environment("TRACK_CORE", "${rootDir}/../core/target/release/track-core"); environment("TEST_DATA", "${rootDir}/../core/tests/data") }
+
+spotless { kotlin { ktfmt("0.54").kotlinlangStyle().configure { it.setMaxWidth(140) } } }

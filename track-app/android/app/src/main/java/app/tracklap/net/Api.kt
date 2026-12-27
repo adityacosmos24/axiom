@@ -2,81 +2,172 @@ package app.tracklap.net
 
 import android.content.Context
 import app.tracklap.BuildConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
 /** The signed-in person, as the server describes them. */
-data class Me(val id: String, val email: String, val name: String, val role: String) { val owner get() = role == "owner" }
+data class Me(val id: String, val email: String, val name: String, val role: String) {
+    val owner
+        get() = role == "owner"
+}
 
 /** Talks to the Axiom server. One instance for the app; the sign-in survives restarts. */
 class Api(context: Context) {
     private val prefs = context.getSharedPreferences("account", Context.MODE_PRIVATE)
-    var server: String get() = prefs.getString("server", BuildConfig.SERVER)!!; set(v) = prefs.edit().putString("server", v.trimEnd('/')).apply()
-    private var token: String? get() = prefs.getString("token", null); set(v) = prefs.edit().putString("token", v).apply()
-    var me: Me? = prefs.getString("me", null)?.let { parseMe(JSONObject(it)) }; private set
-    val signedIn get() = token != null && me != null
+    var server: String
+        get() = prefs.getString("server", BuildConfig.SERVER)!!
+        set(v) = prefs.edit().putString("server", v.trimEnd('/')).apply()
+
+    private var token: String?
+        get() = prefs.getString("token", null)
+        set(v) = prefs.edit().putString("token", v).apply()
+
+    var me: Me? = prefs.getString("me", null)?.let { parseMe(JSONObject(it)) }
+        private set
+
+    val signedIn
+        get() = token != null && me != null
 
     private fun parseMe(j: JSONObject) = Me(j.getString("id"), j.getString("email"), j.getString("name"), j.getString("role"))
-    private fun keep(j: JSONObject) { token = j.getString("token"); val u = j.getJSONObject("user"); prefs.edit().putString("me", u.toString()).apply(); me = parseMe(u) }
-    fun signOut() { prefs.edit().remove("token").remove("me").apply(); me = null }
 
-    private suspend fun call(method: String, path: String, body: Any? = null, type: String = "application/json"): String = withContext(Dispatchers.IO) {
-        val c = (URL(server + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = method; connectTimeout = 8000; readTimeout = 60000; token?.let { setRequestProperty("Authorization", "Bearer $it") }
-            if (body != null) { doOutput = true; setRequestProperty("Content-Type", type) }
-        }
-        try {
-            when (body) { is JSONObject -> c.outputStream.use { it.write(body.toString().toByteArray()) }; is File -> { c.setFixedLengthStreamingMode(body.length()); c.outputStream.use { o -> body.inputStream().use { it.copyTo(o) } } }; is ByteArray -> c.outputStream.use { it.write(body) } }
-            val ok = c.responseCode in 200..299; val text = (if (ok) c.inputStream else c.errorStream)?.use(InputStream::readBytes)?.decodeToString() ?: ""
-            if (!ok) { if (c.responseCode == 401 && path != "/api/auth/login") signOut(); throw ApiException(c.responseCode, runCatching { JSONObject(text).getString("error") }.getOrElse { "The server said ${c.responseCode}." }) }
-            text
-        } catch (e: java.io.IOException) { throw ApiException(0, "Can't reach Axiom. Check your internet connection.") } finally { c.disconnect() }
+    private fun keep(j: JSONObject) {
+        token = j.getString("token")
+        val u = j.getJSONObject("user")
+        prefs.edit().putString("me", u.toString()).apply()
+        me = parseMe(u)
     }
+
+    fun signOut() {
+        prefs.edit().remove("token").remove("me").apply()
+        me = null
+    }
+
+    private suspend fun call(method: String, path: String, body: Any? = null, type: String = "application/json"): String =
+        withContext(Dispatchers.IO) {
+            val c =
+                (URL(server + path).openConnection() as HttpURLConnection).apply {
+                    requestMethod = method
+                    connectTimeout = 8000
+                    readTimeout = 60000
+                    token?.let { setRequestProperty("Authorization", "Bearer $it") }
+                    if (body != null) {
+                        doOutput = true
+                        setRequestProperty("Content-Type", type)
+                    }
+                }
+            try {
+                when (body) {
+                    is JSONObject -> c.outputStream.use { it.write(body.toString().toByteArray()) }
+                    is File -> {
+                        c.setFixedLengthStreamingMode(body.length())
+                        c.outputStream.use { o -> body.inputStream().use { it.copyTo(o) } }
+                    }
+                    is ByteArray -> c.outputStream.use { it.write(body) }
+                }
+                val ok = c.responseCode in 200..299
+                val text = (if (ok) c.inputStream else c.errorStream)?.use(InputStream::readBytes)?.decodeToString() ?: ""
+                if (!ok) {
+                    if (c.responseCode == 401 && path != "/api/auth/login") signOut()
+                    throw ApiException(
+                        c.responseCode,
+                        runCatching { JSONObject(text).getString("error") }.getOrElse { "The server said ${c.responseCode}." },
+                    )
+                }
+                text
+            } catch (e: java.io.IOException) {
+                throw ApiException(0, "Can't reach Axiom. Check your internet connection.")
+            } finally {
+                c.disconnect()
+            }
+        }
+
     private suspend fun obj(method: String, path: String, body: Any? = null) = JSONObject(call(method, path, body))
+
     private suspend fun arr(path: String) = JSONArray(call("GET", path))
+
     private fun q(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    suspend fun login(email: String, password: String) = keep(obj("POST", "/api/auth/login", JSONObject().put("email", email).put("password", password)))
-    suspend fun register(email: String, password: String, name: String, role: String) = keep(obj("POST", "/api/auth/register", JSONObject().put("email", email).put("password", password).put("name", name).put("role", role)))
+    suspend fun login(email: String, password: String) =
+        keep(obj("POST", "/api/auth/login", JSONObject().put("email", email).put("password", password)))
+
+    suspend fun register(email: String, password: String, name: String, role: String) =
+        keep(
+            obj(
+                "POST",
+                "/api/auth/register",
+                JSONObject().put("email", email).put("password", password).put("name", name).put("role", role),
+            )
+        )
 
     suspend fun tracks() = arr("/api/tracks")
+
     suspend fun trackMap(id: String) = call("GET", "/api/tracks/$id/map")
+
     suspend fun trackSessions(id: String) = arr("/api/tracks/$id/sessions")
+
     suspend fun leaderboard(id: String) = arr("/api/tracks/$id/leaderboard")
+
     suspend fun importTrack(name: String, city: String, data: ByteArray, width: Double?, clockwise: Boolean?) =
-        obj("POST", "/api/tracks/import?name=${q(name)}&city=${q(city)}" + (width?.let { "&width=$it" } ?: "") + (clockwise?.let { "&direction=" + if (it) "clockwise" else "anticlockwise" } ?: ""), data)
+        obj(
+            "POST",
+            "/api/tracks/import?name=${q(name)}&city=${q(city)}" +
+                (width?.let { "&width=$it" } ?: "") +
+                (clockwise?.let { "&direction=" + if (it) "clockwise" else "anticlockwise" } ?: ""),
+            data,
+        )
 
     suspend fun sessions() = arr("/api/sessions")
+
     suspend fun session(id: String) = obj("GET", "/api/sessions/$id")
-    suspend fun createSession(trackId: String, title: String, roomId: String? = null) = obj("POST", "/api/sessions", JSONObject().put("trackId", trackId).put("title", title).apply { roomId?.let { put("roomId", it) } })
+
+    suspend fun createSession(trackId: String, title: String, roomId: String? = null) =
+        obj("POST", "/api/sessions", JSONObject().put("trackId", trackId).put("title", title).apply { roomId?.let { put("roomId", it) } })
+
     suspend fun join(code: String) = obj("POST", "/api/sessions/join", JSONObject().put("code", code))
+
     suspend fun addRider(id: String, email: String) = obj("POST", "/api/sessions/$id/riders", JSONObject().put("email", email))
+
     suspend fun start(id: String) = obj("POST", "/api/sessions/$id/start")
+
     suspend fun end(id: String) = obj("POST", "/api/sessions/$id/end")
+
     suspend fun live(id: String, data: JSONObject) = call("POST", "/api/sessions/$id/live", data)
+
     suspend fun upload(id: String, recording: File) = obj("PUT", "/api/sessions/$id/recording", recording)
+
     suspend fun replay(id: String) = call("GET", "/api/sessions/$id/replay")
+
     suspend fun coach(id: String) = obj("GET", "/api/sessions/$id/coach")
+
     suspend fun report(id: String, user: String) = obj("GET", "/api/sessions/$id/riders/$user/report")
 
     suspend fun rooms() = arr("/api/rooms")
+
     suspend fun room(id: String) = obj("GET", "/api/rooms/$id")
+
     suspend fun createRoom(name: String) = obj("POST", "/api/rooms", JSONObject().put("name", name))
+
     suspend fun joinRoom(code: String) = obj("POST", "/api/rooms/join", JSONObject().put("code", code))
 
-    companion object { @Volatile private var one: Api? = null; fun get(c: Context) = one ?: synchronized(this) { one ?: Api(c.applicationContext).also { one = it } } }
+    companion object {
+        @Volatile private var one: Api? = null
+
+        fun get(c: Context) = one ?: synchronized(this) { one ?: Api(c.applicationContext).also { one = it } }
+    }
 }
 
 /** JSON arrays as lists, for Compose. */
 fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
+
 fun JSONObject.text(k: String) = if (isNull(k)) null else optString(k).takeIf { it.isNotEmpty() }
+
 fun JSONObject.num(k: String) = if (isNull(k) || !has(k)) null else optDouble(k).takeIf { !it.isNaN() }

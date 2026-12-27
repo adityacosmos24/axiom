@@ -4,89 +4,208 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.testing.*
-import kotlinx.serialization.json.*
 import java.io.File
 import kotlin.test.*
+import kotlinx.serialization.json.*
 
 /** The whole server against a real PostgreSQL (docker compose up -d db) and the real engine. */
 class FlowTest {
     private val data = File(System.getenv("TEST_DATA") ?: "../core/tests/data")
-    private fun db() = Db(env("TEST_DB_URL", "jdbc:postgresql://localhost:5432/axiom_test"), "axiom", "axiom").also { d -> d.use { it.createStatement().execute("drop schema public cascade; create schema public") } }
-    private fun config() = Config(seed = false, data = kotlin.io.path.createTempDirectory("axiom").toFile(), trackCore = System.getenv("TRACK_CORE") ?: "track-core", weatherUrl = "http://127.0.0.1:9/none")
 
-    private suspend fun ApplicationTestBuilder.call(method: HttpMethod, path: String, token: String? = null, body: Any? = null): Pair<HttpStatusCode, JsonElement> {
-        val r = client.request(path) { this.method = method; token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
-            when (body) { is JsonObject -> { contentType(ContentType.Application.Json); setBody(body.toString()) }; is ByteArray -> setBody(body); null -> {} } }
-        val t = r.bodyAsText(); return r.status to (runCatching { Json.parseToJsonElement(t) }.getOrElse { JsonPrimitive(t) })
+    private fun db() =
+        Db(env("TEST_DB_URL", "jdbc:postgresql://localhost:5432/axiom_test"), "axiom", "axiom").also { d ->
+            d.use { it.createStatement().execute("drop schema public cascade; create schema public") }
+        }
+
+    private fun config() =
+        Config(
+            seed = false,
+            data = kotlin.io.path.createTempDirectory("axiom").toFile(),
+            trackCore = System.getenv("TRACK_CORE") ?: "track-core",
+            weatherUrl = "http://127.0.0.1:9/none",
+        )
+
+    private suspend fun ApplicationTestBuilder.call(
+        method: HttpMethod,
+        path: String,
+        token: String? = null,
+        body: Any? = null,
+    ): Pair<HttpStatusCode, JsonElement> {
+        val r =
+            client.request(path) {
+                this.method = method
+                token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+                when (body) {
+                    is JsonObject -> {
+                        contentType(ContentType.Application.Json)
+                        setBody(body.toString())
+                    }
+                    is ByteArray -> setBody(body)
+                    null -> {}
+                }
+            }
+        val t = r.bodyAsText()
+        return r.status to (runCatching { Json.parseToJsonElement(t) }.getOrElse { JsonPrimitive(t) })
     }
+
     private fun obj(vararg p: Pair<String, String>) = buildJsonObject { p.forEach { (k, v) -> put(k, v) } }
-    private val JsonElement.o get() = jsonObject
+
+    private val JsonElement.o
+        get() = jsonObject
+
     private fun JsonElement.s(k: String) = jsonObject[k]!!.jsonPrimitive.content
 
-    @Test fun ownerRunsASessionAndRidersGetResultsAndReplay() = testApplication {
-        val db = db(); application { axiom(config(), db) }
-        suspend fun register(email: String, role: String) = call(HttpMethod.Post, "/api/auth/register", body = obj("email" to email, "password" to "password-123", "name" to email.substringBefore('@'), "role" to role)).also { assertEquals(HttpStatusCode.Created, it.first, "${it.second}") }.second.s("token")
-        val owner = register("owner@t.test", "owner"); val a = register("a@t.test", "rider"); val b = register("b@t.test", "rider"); val stranger = register("c@t.test", "rider")
-        assertEquals(HttpStatusCode.Conflict, call(HttpMethod.Post, "/api/auth/register", body = obj("email" to "a@t.test", "password" to "password-123", "name" to "a", "role" to "rider")).first)
-        assertEquals(HttpStatusCode.Unauthorized, call(HttpMethod.Post, "/api/auth/login", body = obj("email" to "a@t.test", "password" to "wrong-pass")).first)
-        assertEquals(HttpStatusCode.OK, call(HttpMethod.Post, "/api/auth/login", body = obj("email" to "a@t.test", "password" to "password-123")).first)
+    @Test
+    fun ownerRunsASessionAndRidersGetResultsAndReplay() = testApplication {
+        val db = db()
+        application { axiom(config(), db) }
+        suspend fun register(email: String, role: String) =
+            call(
+                    HttpMethod.Post,
+                    "/api/auth/register",
+                    body = obj("email" to email, "password" to "password-123", "name" to email.substringBefore('@'), "role" to role),
+                )
+                .also { assertEquals(HttpStatusCode.Created, it.first, "${it.second}") }
+                .second
+                .s("token")
+        val owner = register("owner@t.test", "owner")
+        val a = register("a@t.test", "rider")
+        val b = register("b@t.test", "rider")
+        val stranger = register("c@t.test", "rider")
+        assertEquals(
+            HttpStatusCode.Conflict,
+            call(
+                    HttpMethod.Post,
+                    "/api/auth/register",
+                    body = obj("email" to "a@t.test", "password" to "password-123", "name" to "a", "role" to "rider"),
+                )
+                .first,
+        )
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            call(HttpMethod.Post, "/api/auth/login", body = obj("email" to "a@t.test", "password" to "wrong-pass")).first,
+        )
+        assertEquals(
+            HttpStatusCode.OK,
+            call(HttpMethod.Post, "/api/auth/login", body = obj("email" to "a@t.test", "password" to "password-123")).first,
+        )
         assertEquals(HttpStatusCode.Unauthorized, call(HttpMethod.Get, "/api/me").first)
 
         // track from a file; a broken file is explained
-        val (st, track) = call(HttpMethod.Post, "/api/tracks/import?name=Test%20Ring&city=Pune", owner, File(data, "two_laps.json").readBytes()); assertEquals(HttpStatusCode.Created, st, "$track")
-        assertTrue(call(HttpMethod.Post, "/api/tracks/import?name=x", owner, "nonsense".toByteArray()).second.s("error").contains("No track found"))
-        val trackId = track.s("id"); assertEquals(1, call(HttpMethod.Get, "/api/tracks", a).second.jsonArray.size)
+        val (st, track) =
+            call(HttpMethod.Post, "/api/tracks/import?name=Test%20Ring&city=Pune", owner, File(data, "two_laps.json").readBytes())
+        assertEquals(HttpStatusCode.Created, st, "$track")
+        assertTrue(
+            call(HttpMethod.Post, "/api/tracks/import?name=x", owner, "nonsense".toByteArray()).second.s("error").contains("No track found")
+        )
+        val trackId = track.s("id")
+        assertEquals(1, call(HttpMethod.Get, "/api/tracks", a).second.jsonArray.size)
 
         // session, joined by code and by email
-        val (_, s) = call(HttpMethod.Post, "/api/sessions", owner, obj("trackId" to trackId, "title" to "Heat 1")); val sid = s.s("id"); val code = s.s("code")
-        assertEquals("track", s.s("kind")); assertEquals("axiom://join/$code", s.s("joinUrl"))
-        assertEquals(HttpStatusCode.OK, call(HttpMethod.Post, "/api/sessions/join", a, obj("code" to "axiom://join/${code.lowercase()}")).first)
+        val (_, s) = call(HttpMethod.Post, "/api/sessions", owner, obj("trackId" to trackId, "title" to "Heat 1"))
+        val sid = s.s("id")
+        val code = s.s("code")
+        assertEquals("track", s.s("kind"))
+        assertEquals("axiom://join/$code", s.s("joinUrl"))
+        assertEquals(
+            HttpStatusCode.OK,
+            call(HttpMethod.Post, "/api/sessions/join", a, obj("code" to "axiom://join/${code.lowercase()}")).first,
+        )
         assertEquals(2 - 1, call(HttpMethod.Get, "/api/sessions/$sid", owner).second.o["riders"]!!.jsonArray.size)
-        call(HttpMethod.Post, "/api/sessions/$sid/riders", owner, obj("email" to "b@t.test")).also { assertEquals(2, it.second.o["riders"]!!.jsonArray.size) }
+        call(HttpMethod.Post, "/api/sessions/$sid/riders", owner, obj("email" to "b@t.test")).also {
+            assertEquals(2, it.second.o["riders"]!!.jsonArray.size)
+        }
         assertEquals(HttpStatusCode.Forbidden, call(HttpMethod.Get, "/api/sessions/$sid", stranger).first)
         assertEquals(HttpStatusCode.Forbidden, call(HttpMethod.Post, "/api/sessions/$sid/end", a).first)
         call(HttpMethod.Post, "/api/sessions/$sid/start", owner)
 
         // live timing reaches the owner
-        call(HttpMethod.Post, "/api/sessions/$sid/live", a, buildJsonObject { put("lap", 3); put("best", 48.9) })
+        call(
+            HttpMethod.Post,
+            "/api/sessions/$sid/live",
+            a,
+            buildJsonObject {
+                put("lap", 3)
+                put("best", 48.9)
+            },
+        )
         assertEquals(1, call(HttpMethod.Get, "/api/sessions/$sid/live", owner).second.o.size)
 
         // recordings are processed by the engine
-        for (t in listOf(a, b)) assertEquals(HttpStatusCode.Accepted, call(HttpMethod.Put, "/api/sessions/$sid/recording", t, File(data, "two_laps.trk").readBytes()).first)
+        for (t in listOf(a, b)) assertEquals(
+            HttpStatusCode.Accepted,
+            call(HttpMethod.Put, "/api/sessions/$sid/recording", t, File(data, "two_laps.trk").readBytes()).first,
+        )
         var riders = JsonArray(emptyList())
-        repeat(120) { riders = call(HttpMethod.Get, "/api/sessions/$sid", owner).second.o["riders"]!!.jsonArray; if (riders.all { it.s("status") in setOf("processed", "failed") }) return@repeat; Thread.sleep(500) }
-        assertTrue(riders.all { it.s("status") == "processed" }, "$riders"); assertEquals(1, riders[0].s("position").toInt())
+        repeat(120) {
+            riders = call(HttpMethod.Get, "/api/sessions/$sid", owner).second.o["riders"]!!.jsonArray
+            if (riders.all { it.s("status") in setOf("processed", "failed") }) return@repeat
+            Thread.sleep(500)
+        }
+        assertTrue(riders.all { it.s("status") == "processed" }, "$riders")
+        assertEquals(1, riders[0].s("position").toInt())
         assertEquals(47.48, riders[0].o["bestLap"]!!.jsonPrimitive.double, 0.2) // lap 2 of the test recording
 
         // the owner ends it; the weather falls back to a clear day when it cannot be reached
-        val ended = call(HttpMethod.Post, "/api/sessions/$sid/end", owner).second; assertEquals("finished", ended.s("status")); assertEquals("default", ended.o["weather"]!!.s("source"))
+        val ended = call(HttpMethod.Post, "/api/sessions/$sid/end", owner).second
+        assertEquals("finished", ended.s("status"))
+        assertEquals("default", ended.o["weather"]!!.s("source"))
         assertEquals(HttpStatusCode.BadRequest, call(HttpMethod.Post, "/api/sessions/join", stranger, obj("code" to code)).first)
 
         val replay = call(HttpMethod.Get, "/api/sessions/$sid/replay", b).second.o
-        assertEquals(2, replay["racers"]!!.jsonArray.size); assertTrue(replay["track"]!!.o["centre"]!!.jsonArray.size > 500); assertTrue(replay["track"]!!.o["corners"]!!.jsonArray.isNotEmpty())
+        assertEquals(2, replay["racers"]!!.jsonArray.size)
+        assertTrue(replay["track"]!!.o["centre"]!!.jsonArray.size > 500)
+        assertTrue(replay["track"]!!.o["corners"]!!.jsonArray.isNotEmpty())
         assertTrue(replay["weather"]!!.o["sun"]!!.o.containsKey("elevation"))
         assertEquals(1, call(HttpMethod.Get, "/api/tracks/$trackId/sessions", owner).second.jsonArray.size)
         assertEquals(0, call(HttpMethod.Get, "/api/tracks/$trackId/sessions", stranger).second.jsonArray.size)
         assertEquals(2, call(HttpMethod.Get, "/api/tracks/$trackId/leaderboard", stranger).second.jsonArray.size)
 
         // friends: a room, a session in it, joined by code
-        val room = call(HttpMethod.Post, "/api/rooms", a, obj("name" to "Crew")).second; call(HttpMethod.Post, "/api/rooms/join", b, obj("code" to room.s("code")))
+        val room = call(HttpMethod.Post, "/api/rooms", a, obj("name" to "Crew")).second
+        call(HttpMethod.Post, "/api/rooms/join", b, obj("code" to room.s("code")))
         assertEquals(2, call(HttpMethod.Get, "/api/rooms/${room.s("id")}", b).second.o["members"]!!.jsonArray.size)
-        val fs = call(HttpMethod.Post, "/api/sessions", a, obj("trackId" to trackId, "roomId" to room.s("id"))).second; assertEquals("friends", fs.s("kind")); assertEquals(1, fs.o["riders"]!!.jsonArray.size)
-        assertEquals(HttpStatusCode.Forbidden, call(HttpMethod.Post, "/api/sessions", stranger, obj("trackId" to trackId, "roomId" to room.s("id"))).first)
+        val fs = call(HttpMethod.Post, "/api/sessions", a, obj("trackId" to trackId, "roomId" to room.s("id"))).second
+        assertEquals("friends", fs.s("kind"))
+        assertEquals(1, fs.o["riders"]!!.jsonArray.size)
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            call(HttpMethod.Post, "/api/sessions", stranger, obj("trackId" to trackId, "roomId" to room.s("id"))).first,
+        )
     }
 
-    @Test fun coachingNeverInventsNumbers() {
-        val c = Coach(null); val laps = buildJsonArray { listOf(50.34, 47.17, 48.01).forEach { t -> add(buildJsonObject { put("time", t) }) } }
-        val tips = buildJsonArray { add(buildJsonObject { put("corner", 2); put("lap", 3); put("loss", 0.84); put("reasons", buildJsonArray { add("braked 6 m earlier") }) }) }
-        val f = c.facts("Aditya", laps, tips); assertTrue(f.any { it == "Best lap: lap 2, 47.17 s" }, "$f")
-        val (text, source) = c.words(f); assertEquals("rules", source); assertTrue(text.contains("47.17") && text.contains("Turn 2"), text); assertTrue(Coach.checked(text, f), text)
-        assertTrue(Coach.checked("Your best lap was 47.17 s, on lap 2.", f)); assertFalse(Coach.checked("Your best lap was 47.2 s.", f)); assertFalse(Coach.checked("Brake 10 m later.", f))
+    @Test
+    fun coachingNeverInventsNumbers() {
+        val c = Coach(null)
+        val laps = buildJsonArray { listOf(50.34, 47.17, 48.01).forEach { t -> add(buildJsonObject { put("time", t) }) } }
+        val tips = buildJsonArray {
+            add(
+                buildJsonObject {
+                    put("corner", 2)
+                    put("lap", 3)
+                    put("loss", 0.84)
+                    put("reasons", buildJsonArray { add("braked 6 m earlier") })
+                }
+            )
+        }
+        val f = c.facts("Aditya", laps, tips)
+        assertTrue(f.any { it == "Best lap: lap 2, 47.17 s" }, "$f")
+        val (text, source) = c.words(f)
+        assertEquals("rules", source)
+        assertTrue(text.contains("47.17") && text.contains("Turn 2"), text)
+        assertTrue(Coach.checked(text, f), text)
+        assertTrue(Coach.checked("Your best lap was 47.17 s, on lap 2.", f))
+        assertFalse(Coach.checked("Your best lap was 47.2 s.", f))
+        assertFalse(Coach.checked("Brake 10 m later.", f))
     }
 
-    @Test fun sunAndPasswordsAreSane() {
+    @Test
+    fun sunAndPasswordsAreSane() {
         val (el, az) = Replay.sun(12.97, 77.59, 1798250000.0) // 2026-12-26 01:53 UTC = 07:23 in Bengaluru: sun low in the south-east
-        assertTrue(el in 3.0..20.0, "$el"); assertTrue(az in 100.0..150.0, "$az")
-        val h = Passwords.hash("secret-pass"); assertTrue(Passwords.check("secret-pass", h)); assertFalse(Passwords.check("secret-pasS", h))
+        assertTrue(el in 3.0..20.0, "$el")
+        assertTrue(az in 100.0..150.0, "$az")
+        val h = Passwords.hash("secret-pass")
+        assertTrue(Passwords.check("secret-pass", h))
+        assertFalse(Passwords.check("secret-pasS", h))
     }
 }

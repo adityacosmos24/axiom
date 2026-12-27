@@ -1,121 +1,717 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Axiom Replay</title>
-<link rel="icon" href="logo.svg">
-<style>
-:root{color-scheme:dark;--ink:#0B0E13;--carbon:#12161D;--slate:#1A2029;--line:rgba(255,255,255,.08);--mist:#ECEFF4;--fog:#8C96A5;--ember:#FF5F2E;--amber:#FFB547;--mint:#34D399;--rose:#FB7185;--glass:rgba(11,14,19,.62);--r:16px;--ease:cubic-bezier(.2,.8,.2,1)}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--ink);color:var(--mist);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
-#scene{position:fixed;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity 1.2s var(--ease)}
-body.ready #scene{opacity:1}
-button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-button:focus-visible,input:focus-visible{outline:2px solid var(--ember);outline-offset:2px}
-.glass{background:var(--glass);backdrop-filter:blur(18px) saturate(1.3);-webkit-backdrop-filter:blur(18px) saturate(1.3);border:1px solid var(--line);border-radius:var(--r)}
-.ui{position:fixed;z-index:2;transition:opacity .5s var(--ease),transform .5s var(--ease)}
-body:not(.ready) .ui{opacity:0;transform:translateY(8px)}
-/* loading */
-#loading{position:fixed;inset:0;display:grid;place-items:center;z-index:5;background:radial-gradient(circle at 50% 40%,#161b24,var(--ink) 70%);transition:opacity .8s var(--ease),visibility .8s}
-body.ready #loading{opacity:0;visibility:hidden}
-#loading svg{width:72px;height:72px;animation:breathe 1.6s var(--ease) infinite}
-#loading p{margin:18px 0 0;color:var(--fog);letter-spacing:.3em;font-size:12px;text-transform:uppercase;text-align:center}
-@keyframes breathe{50%{transform:scale(1.08);filter:drop-shadow(0 0 18px rgba(255,95,46,.5))}}
-/* top left: what this is */
-#head{top:max(16px,env(safe-area-inset-top));left:max(16px,env(safe-area-inset-left));padding:12px 16px;display:flex;gap:12px;align-items:center}
-#head img{width:28px;height:28px}
-#head h1{margin:0;font-size:15px;font-weight:650;letter-spacing:.01em}
-#head p{margin:2px 0 0;color:var(--fog);font-size:12.5px}
-#weather{margin-left:8px;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.06);font-size:12.5px;white-space:nowrap}
-/* top right: who is where */
-#tower{top:max(16px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));padding:6px;min-width:220px;display:flex;flex-direction:column;gap:2px}
-#tower .row{display:grid;grid-template-columns:22px 12px 1fr auto;gap:8px;align-items:center;padding:7px 10px;border-radius:10px;text-align:left;transition:background .3s var(--ease)}
-#tower .row.on{background:rgba(255,255,255,.08)}
-#tower .row:hover{background:rgba(255,255,255,.05)}
-#tower .pos{color:var(--fog);font-variant-numeric:tabular-nums;font-weight:600}
-.dot{width:10px;height:10px;border-radius:50%;display:inline-block;box-shadow:0 0 0 2px rgba(255,255,255,.08)}
-#tower .name{font-weight:600}
-#tower .gap{color:var(--fog);font-variant-numeric:tabular-nums;font-size:13px}
-/* co-driver */
-#call{top:max(20px,env(safe-area-inset-top));left:50%;transform:translate(-50%,-14px);padding:10px 18px;border-radius:999px;color:var(--amber);font-weight:650;letter-spacing:.02em;opacity:0;pointer-events:none;transition:opacity .35s var(--ease),transform .35s var(--ease)}
-#call.show{opacity:1;transform:translate(-50%,0)}
-#call::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--amber);margin-right:10px;vertical-align:1px;animation:pulse 1s infinite}
-@keyframes pulse{50%{opacity:.3}}
-/* bottom: the numbers that matter */
-#speedo{left:max(16px,env(safe-area-inset-left));bottom:calc(max(16px,env(safe-area-inset-bottom)) + 76px);padding:12px 18px;min-width:150px}
-#who{font-size:12.5px;font-weight:650;letter-spacing:.04em}
-#speed{font-size:46px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
-#speedo small{color:var(--fog);margin-left:6px}
-#timer{left:50%;transform:translateX(-50%);bottom:calc(max(16px,env(safe-area-inset-bottom)) + 76px);padding:10px 22px;text-align:center;min-width:240px}
-#lapno{color:var(--fog);font-size:12.5px;letter-spacing:.08em;text-transform:uppercase}
-#laptime{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
-#delta{font-weight:650;font-variant-numeric:tabular-nums;min-height:1.3em}#delta.good{color:var(--mint)}#delta.bad{color:var(--rose)}
-#splits{display:flex;gap:16px;justify-content:center;color:var(--fog);font-size:12.5px;font-variant-numeric:tabular-nums}#splits b{color:var(--mist);font-weight:600}
-/* data view (hidden until asked for) */
-#telemetry{right:max(16px,env(safe-area-inset-right));bottom:calc(max(16px,env(safe-area-inset-bottom)) + 76px);padding:14px 16px;display:flex;gap:18px;align-items:flex-end;opacity:0;transform:translateY(10px);pointer-events:none}
-body.data #telemetry{opacity:1;transform:none;pointer-events:auto}
-.bars{display:flex;gap:8px;align-items:flex-end}.bar{width:12px;height:70px;border-radius:6px;background:rgba(255,255,255,.07);overflow:hidden;display:flex;align-items:flex-end}
-.bar i{display:block;width:100%;height:100%;transform-origin:bottom;transition:transform .08s linear;border-radius:6px}#thr{background:var(--mint)}#brk{background:var(--rose)}
-.lab{font-size:11px;color:var(--fog);text-align:center;margin-top:6px;letter-spacing:.06em}
-.gball{width:96px;height:96px;border-radius:50%;border:1px solid var(--line);position:relative;background:radial-gradient(circle,rgba(255,255,255,.05) 0 30%,transparent 31% 60%,rgba(255,255,255,.04) 61%)}
-#gdot{position:absolute;left:42px;top:42px;width:12px;height:12px;border-radius:50%;background:var(--ember);box-shadow:0 0 12px var(--ember);transition:transform .08s linear}
-#gval{font-size:12px;text-align:center;font-variant-numeric:tabular-nums;margin-top:6px}
-#wheel{width:58px;height:58px;transition:transform .08s linear}
-.est{font-size:10.5px;color:var(--fog);margin-top:8px;text-align:center;letter-spacing:.04em}
-/* controls */
-#controls{left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));padding:10px 12px;display:flex;gap:10px;align-items:center}
-#play{width:44px;height:44px;border-radius:50%;background:var(--ember);display:grid;place-items:center;flex:none;transition:transform .2s var(--ease),box-shadow .3s}
-#play:hover{transform:scale(1.06);box-shadow:0 0 24px rgba(255,95,46,.45)}#play svg{width:20px;height:20px;fill:#fff}
-#track-wrap{position:relative;flex:1;height:44px;display:flex;align-items:center}
-#seek{width:100%;-webkit-appearance:none;appearance:none;background:transparent;height:44px;margin:0}
-#seek::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,rgba(255,255,255,.22),rgba(255,255,255,.12))}
-#seek::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-6px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgba(255,95,46,.35)}
-#marks{position:absolute;left:8px;right:8px;top:6px;height:8px;pointer-events:none}
-.mark{position:absolute;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--c);pointer-events:auto;box-shadow:0 0 0 2px var(--ink);transition:transform .2s var(--ease)}
-.mark.loss{background:transparent;border:2px solid var(--c)}.mark:hover{transform:scale(1.4)}
-#clock{color:var(--fog);font-variant-numeric:tabular-nums;font-size:12.5px;white-space:nowrap}
-.chips{display:flex;gap:4px;padding:4px;border-radius:12px;background:rgba(255,255,255,.05)}
-.chip{padding:8px 11px;border-radius:9px;font-size:13px;color:var(--fog);white-space:nowrap;transition:background .25s var(--ease),color .25s}
-.chip[aria-pressed=true]{background:rgba(255,255,255,.12);color:var(--mist)}
-.chip:hover{color:var(--mist)}
-#export{position:relative;overflow:hidden}
-#progress{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--ember);transform:scaleX(0);transform-origin:left;transition:transform .2s linear}
-#moments{position:fixed;z-index:2;left:max(16px,env(safe-area-inset-left));top:96px;display:flex;flex-direction:column;gap:6px;max-width:300px;opacity:0;transform:translateX(-10px);pointer-events:none;transition:opacity .4s var(--ease),transform .4s var(--ease)}
-body.data #moments{opacity:1;transform:none;pointer-events:auto}
-#moments button{padding:8px 12px;text-align:left;font-size:12.5px;color:var(--mist);background:var(--glass);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(14px)}
-#moments .dot{margin-right:8px}
-#toast{position:fixed;z-index:4;left:50%;bottom:110px;transform:translate(-50%,10px);padding:10px 16px;border-radius:12px;opacity:0;pointer-events:none;transition:all .35s var(--ease)}
-#toast.show{opacity:1;transform:translate(-50%,0)}
-@media (max-width:900px){#head p,#weather{display:none}#tower{min-width:160px}#tower .row{padding:5px 8px}#speed{font-size:34px}#laptime{font-size:26px}#timer{min-width:180px}.chip{padding:7px 8px;font-size:12px}#clock{display:none}#speedo{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 120px)}#timer{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 120px)}#controls{flex-wrap:wrap}#track-wrap{order:-1;flex-basis:100%}}
-body.app #head{left:calc(max(16px,env(safe-area-inset-left)) + 60px)} /* the app's own back button sits top left */
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-</style>
-<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/","mediabunny":"./node_modules/mediabunny/dist/bundles/mediabunny.min.mjs"}}</script>
-</head><body>
-<canvas id="scene" aria-label="3D replay of the session"></canvas>
-<div id="loading"><div><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#FF5F2E"/><stop offset="1" stop-color="#FFB547"/></linearGradient></defs><path d="M10 54 L32 10 L54 54" fill="none" stroke="url(#lg)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.5 41 C27 33.5 37 48.5 46.5 38" fill="none" stroke="#ECEFF4" stroke-width="4.5" stroke-linecap="round"/></svg><p>Building the replay</p></div></div>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Axiom Replay</title>
+    <link rel="icon" href="logo.svg" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --ink: #0b0e13;
+        --carbon: #12161d;
+        --slate: #1a2029;
+        --line: rgba(255, 255, 255, 0.08);
+        --mist: #eceff4;
+        --fog: #8c96a5;
+        --ember: #ff5f2e;
+        --amber: #ffb547;
+        --mint: #34d399;
+        --rose: #fb7185;
+        --glass: rgba(11, 14, 19, 0.62);
+        --r: 16px;
+        --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--ink);
+        color: var(--mist);
+        font:
+          15px/1.4 system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+        overflow: hidden;
+      }
+      #scene {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        opacity: 0;
+        transition: opacity 1.2s var(--ease);
+      }
+      body.ready #scene {
+        opacity: 1;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        cursor: pointer;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--ember);
+        outline-offset: 2px;
+      }
+      .glass {
+        background: var(--glass);
+        backdrop-filter: blur(18px) saturate(1.3);
+        -webkit-backdrop-filter: blur(18px) saturate(1.3);
+        border: 1px solid var(--line);
+        border-radius: var(--r);
+      }
+      .ui {
+        position: fixed;
+        z-index: 2;
+        transition:
+          opacity 0.5s var(--ease),
+          transform 0.5s var(--ease);
+      }
+      body:not(.ready) .ui {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      /* loading */
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        z-index: 5;
+        background: radial-gradient(circle at 50% 40%, #161b24, var(--ink) 70%);
+        transition:
+          opacity 0.8s var(--ease),
+          visibility 0.8s;
+      }
+      body.ready #loading {
+        opacity: 0;
+        visibility: hidden;
+      }
+      #loading svg {
+        width: 72px;
+        height: 72px;
+        animation: breathe 1.6s var(--ease) infinite;
+      }
+      #loading p {
+        margin: 18px 0 0;
+        color: var(--fog);
+        letter-spacing: 0.3em;
+        font-size: 12px;
+        text-transform: uppercase;
+        text-align: center;
+      }
+      @keyframes breathe {
+        50% {
+          transform: scale(1.08);
+          filter: drop-shadow(0 0 18px rgba(255, 95, 46, 0.5));
+        }
+      }
+      /* top left: what this is */
+      #head {
+        top: max(16px, env(safe-area-inset-top));
+        left: max(16px, env(safe-area-inset-left));
+        padding: 12px 16px;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+      #head img {
+        width: 28px;
+        height: 28px;
+      }
+      #head h1 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 650;
+        letter-spacing: 0.01em;
+      }
+      #head p {
+        margin: 2px 0 0;
+        color: var(--fog);
+        font-size: 12.5px;
+      }
+      #weather {
+        margin-left: 8px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.06);
+        font-size: 12.5px;
+        white-space: nowrap;
+      }
+      /* top right: who is where */
+      #tower {
+        top: max(16px, env(safe-area-inset-top));
+        right: max(16px, env(safe-area-inset-right));
+        padding: 6px;
+        min-width: 220px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      #tower .row {
+        display: grid;
+        grid-template-columns: 22px 12px 1fr auto;
+        gap: 8px;
+        align-items: center;
+        padding: 7px 10px;
+        border-radius: 10px;
+        text-align: left;
+        transition: background 0.3s var(--ease);
+      }
+      #tower .row.on {
+        background: rgba(255, 255, 255, 0.08);
+      }
+      #tower .row:hover {
+        background: rgba(255, 255, 255, 0.05);
+      }
+      #tower .pos {
+        color: var(--fog);
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        display: inline-block;
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08);
+      }
+      #tower .name {
+        font-weight: 600;
+      }
+      #tower .gap {
+        color: var(--fog);
+        font-variant-numeric: tabular-nums;
+        font-size: 13px;
+      }
+      /* co-driver */
+      #call {
+        top: max(20px, env(safe-area-inset-top));
+        left: 50%;
+        transform: translate(-50%, -14px);
+        padding: 10px 18px;
+        border-radius: 999px;
+        color: var(--amber);
+        font-weight: 650;
+        letter-spacing: 0.02em;
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity 0.35s var(--ease),
+          transform 0.35s var(--ease);
+      }
+      #call.show {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+      #call::before {
+        content: '';
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--amber);
+        margin-right: 10px;
+        vertical-align: 1px;
+        animation: pulse 1s infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.3;
+        }
+      }
+      /* bottom: the numbers that matter */
+      #speedo {
+        left: max(16px, env(safe-area-inset-left));
+        bottom: calc(max(16px, env(safe-area-inset-bottom)) + 76px);
+        padding: 12px 18px;
+        min-width: 150px;
+      }
+      #who {
+        font-size: 12.5px;
+        font-weight: 650;
+        letter-spacing: 0.04em;
+      }
+      #speed {
+        font-size: 46px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+      }
+      #speedo small {
+        color: var(--fog);
+        margin-left: 6px;
+      }
+      #timer {
+        left: 50%;
+        transform: translateX(-50%);
+        bottom: calc(max(16px, env(safe-area-inset-bottom)) + 76px);
+        padding: 10px 22px;
+        text-align: center;
+        min-width: 240px;
+      }
+      #lapno {
+        color: var(--fog);
+        font-size: 12.5px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      #laptime {
+        font-size: 34px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.1;
+      }
+      #delta {
+        font-weight: 650;
+        font-variant-numeric: tabular-nums;
+        min-height: 1.3em;
+      }
+      #delta.good {
+        color: var(--mint);
+      }
+      #delta.bad {
+        color: var(--rose);
+      }
+      #splits {
+        display: flex;
+        gap: 16px;
+        justify-content: center;
+        color: var(--fog);
+        font-size: 12.5px;
+        font-variant-numeric: tabular-nums;
+      }
+      #splits b {
+        color: var(--mist);
+        font-weight: 600;
+      }
+      /* data view (hidden until asked for) */
+      #telemetry {
+        right: max(16px, env(safe-area-inset-right));
+        bottom: calc(max(16px, env(safe-area-inset-bottom)) + 76px);
+        padding: 14px 16px;
+        display: flex;
+        gap: 18px;
+        align-items: flex-end;
+        opacity: 0;
+        transform: translateY(10px);
+        pointer-events: none;
+      }
+      body.data #telemetry {
+        opacity: 1;
+        transform: none;
+        pointer-events: auto;
+      }
+      .bars {
+        display: flex;
+        gap: 8px;
+        align-items: flex-end;
+      }
+      .bar {
+        width: 12px;
+        height: 70px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.07);
+        overflow: hidden;
+        display: flex;
+        align-items: flex-end;
+      }
+      .bar i {
+        display: block;
+        width: 100%;
+        height: 100%;
+        transform-origin: bottom;
+        transition: transform 0.08s linear;
+        border-radius: 6px;
+      }
+      #thr {
+        background: var(--mint);
+      }
+      #brk {
+        background: var(--rose);
+      }
+      .lab {
+        font-size: 11px;
+        color: var(--fog);
+        text-align: center;
+        margin-top: 6px;
+        letter-spacing: 0.06em;
+      }
+      .gball {
+        width: 96px;
+        height: 96px;
+        border-radius: 50%;
+        border: 1px solid var(--line);
+        position: relative;
+        background: radial-gradient(circle, rgba(255, 255, 255, 0.05) 0 30%, transparent 31% 60%, rgba(255, 255, 255, 0.04) 61%);
+      }
+      #gdot {
+        position: absolute;
+        left: 42px;
+        top: 42px;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--ember);
+        box-shadow: 0 0 12px var(--ember);
+        transition: transform 0.08s linear;
+      }
+      #gval {
+        font-size: 12px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        margin-top: 6px;
+      }
+      #wheel {
+        width: 58px;
+        height: 58px;
+        transition: transform 0.08s linear;
+      }
+      .est {
+        font-size: 10.5px;
+        color: var(--fog);
+        margin-top: 8px;
+        text-align: center;
+        letter-spacing: 0.04em;
+      }
+      /* controls */
+      #controls {
+        left: max(16px, env(safe-area-inset-left));
+        right: max(16px, env(safe-area-inset-right));
+        bottom: max(16px, env(safe-area-inset-bottom));
+        padding: 10px 12px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      #play {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: var(--ember);
+        display: grid;
+        place-items: center;
+        flex: none;
+        transition:
+          transform 0.2s var(--ease),
+          box-shadow 0.3s;
+      }
+      #play:hover {
+        transform: scale(1.06);
+        box-shadow: 0 0 24px rgba(255, 95, 46, 0.45);
+      }
+      #play svg {
+        width: 20px;
+        height: 20px;
+        fill: #fff;
+      }
+      #track-wrap {
+        position: relative;
+        flex: 1;
+        height: 44px;
+        display: flex;
+        align-items: center;
+      }
+      #seek {
+        width: 100%;
+        -webkit-appearance: none;
+        appearance: none;
+        background: transparent;
+        height: 44px;
+        margin: 0;
+      }
+      #seek::-webkit-slider-runnable-track {
+        height: 4px;
+        border-radius: 2px;
+        background: linear-gradient(90deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.12));
+      }
+      #seek::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 16px;
+        height: 16px;
+        margin-top: -6px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 0 0 4px rgba(255, 95, 46, 0.35);
+      }
+      #marks {
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        top: 6px;
+        height: 8px;
+        pointer-events: none;
+      }
+      .mark {
+        position: absolute;
+        width: 12px;
+        height: 12px;
+        margin-left: -6px;
+        border-radius: 50%;
+        background: var(--c);
+        pointer-events: auto;
+        box-shadow: 0 0 0 2px var(--ink);
+        transition: transform 0.2s var(--ease);
+      }
+      .mark.loss {
+        background: transparent;
+        border: 2px solid var(--c);
+      }
+      .mark:hover {
+        transform: scale(1.4);
+      }
+      #clock {
+        color: var(--fog);
+        font-variant-numeric: tabular-nums;
+        font-size: 12.5px;
+        white-space: nowrap;
+      }
+      .chips {
+        display: flex;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.05);
+      }
+      .chip {
+        padding: 8px 11px;
+        border-radius: 9px;
+        font-size: 13px;
+        color: var(--fog);
+        white-space: nowrap;
+        transition:
+          background 0.25s var(--ease),
+          color 0.25s;
+      }
+      .chip[aria-pressed='true'] {
+        background: rgba(255, 255, 255, 0.12);
+        color: var(--mist);
+      }
+      .chip:hover {
+        color: var(--mist);
+      }
+      #export {
+        position: relative;
+        overflow: hidden;
+      }
+      #progress {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 3px;
+        background: var(--ember);
+        transform: scaleX(0);
+        transform-origin: left;
+        transition: transform 0.2s linear;
+      }
+      #moments {
+        position: fixed;
+        z-index: 2;
+        left: max(16px, env(safe-area-inset-left));
+        top: 96px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        max-width: 300px;
+        opacity: 0;
+        transform: translateX(-10px);
+        pointer-events: none;
+        transition:
+          opacity 0.4s var(--ease),
+          transform 0.4s var(--ease);
+      }
+      body.data #moments {
+        opacity: 1;
+        transform: none;
+        pointer-events: auto;
+      }
+      #moments button {
+        padding: 8px 12px;
+        text-align: left;
+        font-size: 12.5px;
+        color: var(--mist);
+        background: var(--glass);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        backdrop-filter: blur(14px);
+      }
+      #moments .dot {
+        margin-right: 8px;
+      }
+      #toast {
+        position: fixed;
+        z-index: 4;
+        left: 50%;
+        bottom: 110px;
+        transform: translate(-50%, 10px);
+        padding: 10px 16px;
+        border-radius: 12px;
+        opacity: 0;
+        pointer-events: none;
+        transition: all 0.35s var(--ease);
+      }
+      #toast.show {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+      @media (max-width: 900px) {
+        #head p,
+        #weather {
+          display: none;
+        }
+        #tower {
+          min-width: 160px;
+        }
+        #tower .row {
+          padding: 5px 8px;
+        }
+        #speed {
+          font-size: 34px;
+        }
+        #laptime {
+          font-size: 26px;
+        }
+        #timer {
+          min-width: 180px;
+        }
+        .chip {
+          padding: 7px 8px;
+          font-size: 12px;
+        }
+        #clock {
+          display: none;
+        }
+        #speedo {
+          bottom: calc(max(12px, env(safe-area-inset-bottom)) + 120px);
+        }
+        #timer {
+          bottom: calc(max(12px, env(safe-area-inset-bottom)) + 120px);
+        }
+        #controls {
+          flex-wrap: wrap;
+        }
+        #track-wrap {
+          order: -1;
+          flex-basis: 100%;
+        }
+      }
+      body.app #head {
+        left: calc(max(16px, env(safe-area-inset-left)) + 60px);
+      } /* the app's own back button sits top left */
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./node_modules/three/build/three.module.js",
+          "three/addons/": "./node_modules/three/examples/jsm/",
+          "mediabunny": "./node_modules/mediabunny/dist/bundles/mediabunny.min.mjs"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="scene" aria-label="3D replay of the session"></canvas>
+    <div id="loading">
+      <div>
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="lg" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stop-color="#FF5F2E" />
+              <stop offset="1" stop-color="#FFB547" />
+            </linearGradient>
+          </defs>
+          <path d="M10 54 L32 10 L54 54" fill="none" stroke="url(#lg)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M17.5 41 C27 33.5 37 48.5 46.5 38" fill="none" stroke="#ECEFF4" stroke-width="4.5" stroke-linecap="round" />
+        </svg>
+        <p>Building the replay</p>
+      </div>
+    </div>
 
-<header id="head" class="ui glass"><img src="logo.svg" alt=""><div><h1 id="title">Session</h1><p id="track"></p></div><span id="weather"></span></header>
-<nav id="tower" class="ui glass" aria-label="Positions"></nav>
-<div id="call" class="ui glass" role="status" aria-live="polite"></div>
+    <header id="head" class="ui glass">
+      <img src="logo.svg" alt="" />
+      <div>
+        <h1 id="title">Session</h1>
+        <p id="track"></p>
+      </div>
+      <span id="weather"></span>
+    </header>
+    <nav id="tower" class="ui glass" aria-label="Positions"></nav>
+    <div id="call" class="ui glass" role="status" aria-live="polite"></div>
 
-<section id="speedo" class="ui glass"><div id="who"></div><div><span id="speed">0</span><small>km/h</small></div></section>
-<section id="timer" class="ui glass"><div id="lapno"></div><div id="laptime">–</div><div id="delta"></div><div id="splits"><span>Last <b id="last">–</b></span><span>Best <b id="best">–</b></span></div></section>
-<section id="telemetry" class="ui glass" aria-label="Estimated controls">
-  <div><div class="bars"><div class="bar"><i id="thr"></i></div><div class="bar"><i id="brk"></i></div></div><div class="lab">GAS · BRAKE</div></div>
-  <div><div class="gball"><span id="gdot"></span></div><div id="gval"></div></div>
-  <div><svg id="wheel" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="24" fill="none" stroke="#ECEFF4" stroke-width="5"/><path d="M8 30h44M30 30v22" stroke="#ECEFF4" stroke-width="4"/><circle cx="30" cy="6" r="3" fill="#FF5F2E"/></svg><div class="lab">STEERING</div></div>
-  <div class="est" style="position:absolute;left:16px;right:16px;bottom:4px">Estimated from motion, not measured</div>
-</section>
-<div id="moments" aria-label="Key moments"></div>
+    <section id="speedo" class="ui glass">
+      <div id="who"></div>
+      <div><span id="speed">0</span><small>km/h</small></div>
+    </section>
+    <section id="timer" class="ui glass">
+      <div id="lapno"></div>
+      <div id="laptime">–</div>
+      <div id="delta"></div>
+      <div id="splits">
+        <span>Last <b id="last">–</b></span
+        ><span>Best <b id="best">–</b></span>
+      </div>
+    </section>
+    <section id="telemetry" class="ui glass" aria-label="Estimated controls">
+      <div>
+        <div class="bars">
+          <div class="bar"><i id="thr"></i></div>
+          <div class="bar"><i id="brk"></i></div>
+        </div>
+        <div class="lab">GAS · BRAKE</div>
+      </div>
+      <div>
+        <div class="gball"><span id="gdot"></span></div>
+        <div id="gval"></div>
+      </div>
+      <div>
+        <svg id="wheel" viewBox="0 0 60 60" aria-hidden="true">
+          <circle cx="30" cy="30" r="24" fill="none" stroke="#ECEFF4" stroke-width="5" />
+          <path d="M8 30h44M30 30v22" stroke="#ECEFF4" stroke-width="4" />
+          <circle cx="30" cy="6" r="3" fill="#FF5F2E" />
+        </svg>
+        <div class="lab">STEERING</div>
+      </div>
+      <div class="est" style="position: absolute; left: 16px; right: 16px; bottom: 4px">Estimated from motion, not measured</div>
+    </section>
+    <div id="moments" aria-label="Key moments"></div>
 
-<div id="controls" class="ui glass">
-  <button id="play" aria-label="Play"></button>
-  <div id="track-wrap"><input id="seek" type="range" min="0" max="1000" step="1" aria-label="Position in the session"><div id="marks"></div></div>
-  <span id="clock"></span>
-  <div class="chips" role="group" aria-label="Camera">
-    <button class="chip" data-cam="tv">TV</button><button class="chip" data-cam="chase">Chase</button><button class="chip" data-cam="onboard">Onboard</button><button class="chip" data-cam="heli">Aerial</button><button class="chip" data-cam="free">Free</button>
-  </div>
-  <div class="chips"><button class="chip" id="rate" aria-label="Playback speed">1×</button><button class="chip" id="ghost" aria-pressed="true">Ghost</button><button class="chip" id="data" aria-pressed="false">Data</button><button class="chip" id="export">Video<span id="progress"></span></button></div>
-</div>
-<div id="toast" class="glass" role="status"></div>
-<script type="module" src="app.js"></script>
-</body></html>
+    <div id="controls" class="ui glass">
+      <button id="play" aria-label="Play"></button>
+      <div id="track-wrap">
+        <input id="seek" type="range" min="0" max="1000" step="1" aria-label="Position in the session" />
+        <div id="marks"></div>
+      </div>
+      <span id="clock"></span>
+      <div class="chips" role="group" aria-label="Camera">
+        <button class="chip" data-cam="tv">TV</button><button class="chip" data-cam="chase">Chase</button
+        ><button class="chip" data-cam="onboard">Onboard</button><button class="chip" data-cam="heli">Aerial</button
+        ><button class="chip" data-cam="free">Free</button>
+      </div>
+      <div class="chips">
+        <button class="chip" id="rate" aria-label="Playback speed">1×</button
+        ><button class="chip" id="ghost" aria-pressed="true">Ghost</button><button class="chip" id="data" aria-pressed="false">Data</button
+        ><button class="chip" id="export">Video<span id="progress"></span></button>
+      </div>
+    </div>
+    <div id="toast" class="glass" role="status"></div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

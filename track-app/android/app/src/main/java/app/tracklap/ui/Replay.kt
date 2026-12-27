@@ -34,32 +34,54 @@ import java.io.File
 import java.io.OutputStream
 
 /**
- * The 3D replay, full screen and sideways. It is the same web page as on a computer, served from the app's own files,
- * so it works without internet once the session's data is here. [data]: the replay JSON file.
+ * The 3D replay, full screen and sideways. It is the same web page as on a computer, served from the app's own files, so it works without
+ * internet once the session's data is here. [data]: the replay JSON file.
  */
 @SuppressLint("SetJavaScriptEnabled")
-@Composable fun ReplayScreen(data: File, onBack: () -> Unit) {
-    val ctx = LocalContext.current; val activity = ctx as Activity
+@Composable
+fun ReplayScreen(data: File, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val activity = ctx as Activity
     DisposableEffect(Unit) {
-        val before = activity.requestedOrientation; activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView); bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; bars.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose { activity.requestedOrientation = before; bars.show(WindowInsetsCompat.Type.systemBars()) }
+        val before = activity.requestedOrientation
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            activity.requestedOrientation = before
+            bars.show(WindowInsetsCompat.Type.systemBars())
+        }
     }
     Box(Modifier.fillMaxSize().background(Ax.Ink)) {
-        AndroidView({ c ->
-            val loader = WebViewAssetLoader.Builder()
-                .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(c))
-                .addPathHandler("/data/", { _ -> WebResourceResponse("application/json", "utf-8", data.inputStream()) })
-                .build()
-            WebView(c).apply {
-                settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.mediaPlaybackRequiresUserGesture = false
-                setBackgroundColor(android.graphics.Color.parseColor("#0B0E13"))
-                webViewClient = object : WebViewClient() { override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest) = loader.shouldInterceptRequest(r.url) }
-                addJavascriptInterface(VideoSaver(c), "AxiomApp")
-                loadUrl("https://appassets.androidplatform.net/assets/replay/index.html?data=/data/replay.json&app=1")
-            }
-        }, Modifier.fillMaxSize())
-        IconButton(onBack, Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 18.dp).background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape)) {
+        AndroidView(
+            { c ->
+                val loader =
+                    WebViewAssetLoader.Builder()
+                        .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(c))
+                        .addPathHandler("/data/", { _ -> WebResourceResponse("application/json", "utf-8", data.inputStream()) })
+                        .build()
+                WebView(c).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    setBackgroundColor(android.graphics.Color.parseColor("#0B0E13"))
+                    webViewClient =
+                        object : WebViewClient() {
+                            override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest) = loader.shouldInterceptRequest(r.url)
+                        }
+                    addJavascriptInterface(VideoSaver(c), "AxiomApp")
+                    loadUrl("https://appassets.androidplatform.net/assets/replay/index.html?data=/data/replay.json&app=1")
+                }
+            },
+            Modifier.fillMaxSize(),
+        )
+        IconButton(
+            onBack,
+            Modifier.align(Alignment.TopStart)
+                .padding(start = 14.dp, top = 18.dp)
+                .background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape),
+        ) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White)
         }
     }
@@ -67,12 +89,31 @@ import java.io.OutputStream
 
 /** Receives the exported MP4 from the page in pieces and saves it to Movies/Axiom. */
 private class VideoSaver(private val c: Context) {
-    private var out: OutputStream? = null; private var name = ""
-    @JavascriptInterface fun startVideo(fileName: String) {
-        name = fileName; val v = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, fileName); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            if (android.os.Build.VERSION.SDK_INT >= 29) put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Axiom") }
+    private var out: OutputStream? = null
+    private var name = ""
+
+    @JavascriptInterface
+    fun startVideo(fileName: String) {
+        name = fileName
+        val v =
+            ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                if (android.os.Build.VERSION.SDK_INT >= 29)
+                    put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Axiom")
+            }
         out = c.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)?.let { c.contentResolver.openOutputStream(it) }
     }
-    @JavascriptInterface fun saveVideo(part: String) { out?.write(Base64.decode(part, Base64.DEFAULT)) }
-    @JavascriptInterface fun endVideo() { out?.close(); out = null; android.os.Handler(c.mainLooper).post { Toast.makeText(c, "Saved to Movies/Axiom", Toast.LENGTH_LONG).show() } }
+
+    @JavascriptInterface
+    fun saveVideo(part: String) {
+        out?.write(Base64.decode(part, Base64.DEFAULT))
+    }
+
+    @JavascriptInterface
+    fun endVideo() {
+        out?.close()
+        out = null
+        android.os.Handler(c.mainLooper).post { Toast.makeText(c, "Saved to Movies/Axiom", Toast.LENGTH_LONG).show() }
+    }
 }
