@@ -111,7 +111,8 @@ const posts = [];
 for (let d = 0; d < G.length; d += 48) {
   const i = G.at(d),
     c = (data.track.corners || []).find((c) => d >= c.start - 20 && d <= c.start + c.length + 10);
-  const side = c ? (c.side === 'Left' ? -1 : 1) : posts.length % 2 ? 1 : -1;
+  const nearStand = d < 40 || d > G.length - 40; // the grandstand stands on the -1 side of the start/finish straight
+  const side = nearStand ? 1 : c ? (c.side === 'Left' ? -1 : 1) : posts.length % 2 ? 1 : -1;
   const p = G.edge(i, side, 14 + (posts.length % 3) * 5);
   posts.push({ d, pos: V(p[0], p[1], G.z(i) + 3.5 + (posts.length % 4) * 1.5) });
 }
