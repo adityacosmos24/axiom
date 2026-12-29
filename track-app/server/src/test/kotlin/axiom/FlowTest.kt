@@ -145,6 +145,13 @@ class FlowTest {
         assertTrue(riders.all { it.s("status") == "processed" }, "$riders")
         assertEquals(1, riders[0].s("position").toInt())
         assertEquals(47.48, riders[0].o["bestLap"]!!.jsonPrimitive.double, 0.2) // lap 2 of the test recording
+        // the summary carries the corners of the best lap and the ideal line's worth
+        for (r in riders) {
+            val sm = r.o["summary"]!!.o
+            assertTrue(sm["best_corners"]!!.jsonArray.isNotEmpty(), "$sm")
+            assertTrue(sm["ideal"]!!.o["gain"]!!.jsonPrimitive.double >= 0.0, "$sm")
+            assertTrue(sm["kerbs"] is JsonArray)
+        }
 
         // the owner ends it; the weather falls back to a clear day when it cannot be reached
         val ended = call(HttpMethod.Post, "/api/sessions/$sid/end", owner).second
@@ -156,6 +163,9 @@ class FlowTest {
         assertEquals(2, replay["racers"]!!.jsonArray.size)
         assertTrue(replay["track"]!!.o["centre"]!!.jsonArray.size > 500)
         assertTrue(replay["track"]!!.o["corners"]!!.jsonArray.isNotEmpty())
+        // the engine's ideal line comes with the track, one offset per centre point
+        assertEquals(replay["track"]!!.o["centre"]!!.jsonArray.size, replay["track"]!!.o["ideal"]!!.jsonArray.size)
+        assertTrue(replay["racers"]!!.jsonArray.all { it.o["kerbs"] is JsonArray })
         assertTrue(replay["weather"]!!.o["sun"]!!.o.containsKey("elevation"))
         assertEquals(1, call(HttpMethod.Get, "/api/tracks/$trackId/sessions", owner).second.jsonArray.size)
         assertEquals(0, call(HttpMethod.Get, "/api/tracks/$trackId/sessions", stranger).second.jsonArray.size)
@@ -197,6 +207,16 @@ class FlowTest {
         assertTrue(Coach.checked("Your best lap was 47.17 s, on lap 2.", f))
         assertFalse(Coach.checked("Your best lap was 47.2 s.", f))
         assertFalse(Coach.checked("Brake 10 m later.", f))
+        // with the ideal line: its numbers become facts, and the rules mention it
+        val ideal = buildJsonObject {
+            put("gain", 1.24)
+            put("ideal_time", 45.93)
+            put("corners", buildJsonArray { add(buildJsonObject { put("corner", 15); put("gain", 0.44) }) })
+        }
+        val g = c.facts("Aditya", laps, tips, ideal)
+        assertTrue(g.contains("Ideal line: about 1.2 s a lap, a 45.9 s lap is possible") && g.contains("Line at turn 15: 0.44 s"), "$g")
+        val t2 = c.rules(g)
+        assertTrue(t2.contains("turn 15") && Coach.checked(t2, g), t2)
     }
 
     @Test

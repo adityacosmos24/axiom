@@ -607,6 +607,62 @@ private fun YourSession(mine: JSONObject, all: List<JSONObject>, session: String
             }
         }
     }
+    // the line the track allows: what it is worth, and where
+    val ideal = sum?.optJSONObject("ideal")
+    if (ideal != null && ideal.optDouble("gain", 0.0) >= 0.05) {
+        Spacer(Modifier.height(16.dp))
+        Panel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Route, null, tint = Ax.Amber)
+                Spacer(Modifier.width(10.dp))
+                Text("The ideal line", style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "About ${"%.1f".format(ideal.optDouble("gain"))} s a lap: a ${"%.2f".format(ideal.optDouble("ideal_time"))} s lap against your best ${"%.2f".format(ideal.optDouble("best_time"))} s.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Ax.Mist,
+            )
+            ideal.optJSONArray("corners")?.objects().orEmpty().take(3).forEach { c ->
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    Text("Turn ${c.optInt("corner")}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(72.dp))
+                    Text(
+                        "${"%.2f".format(c.optDouble("gain"))} s, carrying ${"%.0f".format(c.optDouble("ideal_min_kmh"))} km/h through it (you: ${"%.0f".format(c.optDouble("min_kmh"))})",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Ax.Fog,
+                    )
+                }
+            }
+        }
+    }
+    // how each corner went on the best lap
+    val bc = sum?.optJSONArray("best_corners")?.objects().orEmpty()
+    if (bc.isNotEmpty()) {
+        Spacer(Modifier.height(16.dp))
+        Panel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.SportsScore, null, tint = Ax.Amber)
+                Spacer(Modifier.width(10.dp))
+                Text("Corners on your best lap", style = MaterialTheme.typography.titleMedium)
+            }
+            val kerbs = sum?.optJSONArray("kerbs")?.objects().orEmpty().associateBy { it.optInt("corner") }
+            bc.forEach { c ->
+                Spacer(Modifier.height(8.dp))
+                val brake = if (c.isNull("brake_at")) "lift" else "brake ${"%.0f".format(c.optDouble("brake_at"))} m before"
+                val k = kerbs[c.optInt("corner")]?.optInt("hits") ?: 0
+                Row {
+                    Text("T${c.optInt("corner")}", style = MaterialTheme.typography.titleMedium.merge(Tabular), modifier = Modifier.width(44.dp))
+                    Text(
+                        "${"%.0f".format(c.optDouble("entry_kmh"))} → ${"%.0f".format(c.optDouble("min_kmh"))} → ${"%.0f".format(c.optDouble("exit_kmh"))} km/h · $brake · ${"%.1f".format(c.optDouble("lateral_peak_g"))} g" +
+                            (if (k > 0) " · kerb ×$k in session" else ""),
+                        style = MaterialTheme.typography.bodyMedium.merge(Tabular),
+                        color = Ax.Fog,
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** Start a session with friends (or, for an owner, at their track): pick the track, name it, share the code. */

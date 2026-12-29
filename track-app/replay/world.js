@@ -316,6 +316,20 @@ export function buildWorld(scene, renderer, data, quality) {
       white,
     ),
   );
+  // the ideal line the engine worked out (metres left of the centre), painted on the road; shown with the Line button
+  let idealLine = null;
+  const ideal = data.track.ideal;
+  if (ideal && ideal.length === G.n) {
+    idealLine = strip(
+      G,
+      (i) => ideal[i] - 0.15,
+      (i) => ideal[i] + 0.15,
+      0.03,
+      new THREE.MeshStandardMaterial({ color: 0x35e08a, emissive: 0x1d9c5c, emissiveIntensity: 0.8, roughness: 0.5 }),
+    );
+    idealLine.visible = false;
+    scene.add(idealLine);
+  }
   // start/finish line and grid boxes
   {
     const fin = strip(
@@ -636,5 +650,5 @@ export function buildWorld(scene, renderer, data, quality) {
       p.needsUpdate = true;
     }
   }
-  return { G, update, weather: W, wet, night, sunDir };
+  return { G, update, weather: W, wet, night, sunDir, idealLine };
 }

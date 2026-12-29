@@ -50,7 +50,7 @@ object Replay {
     fun start(report: JsonObject): Double? =
         (report["clock"] as? JsonArray)?.firstOrNull()?.jsonArray?.let { it[1].jsonPrimitive.double / 1000 - it[0].jsonPrimitive.double }
 
-    fun track(map: JsonObject, corners: JsonElement?): JsonObject {
+    fun track(map: JsonObject, corners: JsonElement?, ideal: JsonElement? = null): JsonObject {
         val c = map["centre"]!!.jsonArray
         val h = map["half_width"]!!.jsonArray
         val step = max(1, c.size / 1500) // about 0.5 m apart: keep every 1–2 m
@@ -70,6 +70,16 @@ object Replay {
                 put("z", JsonArray(z.filterIndexed { i, _ -> i % step == 0 }.map { JsonPrimitive(r(it.jsonPrimitive.double)) }))
             }
             corners?.let { put("corners", it) }
+            // the engine's ideal line, metres left of the centre: the engine resamples the map evenly, so its points are matched
+            // to the map's by share of the lap (both start at the finish line), then thinned like the centre line
+            (ideal as? JsonArray)?.takeIf { it.size > 10 }?.map { it.jsonPrimitive.double }?.let { o ->
+                val at = { i: Int ->
+                    val x = i.toDouble() * o.size / c.size
+                    val a = x.toInt() % o.size
+                    o[a] + (o[(a + 1) % o.size] - o[a]) * (x - x.toInt())
+                }
+                put("ideal", JsonArray(c.indices.filter { it % step == 0 }.map { JsonPrimitive(r(at(it))) }))
+            }
         }
     }
 
@@ -128,6 +138,16 @@ object Replay {
                         ),
                     )
                     put("tips", rd.report["tips"] ?: JsonArray(emptyList()))
+                    put(
+                        "kerbs",
+                        JsonArray(
+                            (rd.report["kerbs"] as? JsonArray).orEmpty().map { k ->
+                                buildJsonObject {
+                                    k.jsonObject.forEach { (key, v) -> put(key, if (key == "t") JsonPrimitive(r(v.jsonPrimitive.double + shift)) else v) }
+                                }
+                            }
+                        ),
+                    )
                 }
             }
         val first = riders.firstOrNull()?.report
@@ -135,7 +155,7 @@ object Replay {
             put("version", 2)
             put("title", title)
             put("t0", zero?.let { JsonPrimitive(it) } ?: JsonNull)
-            put("track", track(map, first?.get("corners")))
+            put("track", track(map, first?.get("corners"), (first?.get("ideal") as? JsonObject)?.get("offset")))
             put("weather", weather ?: JsonNull)
             put("racers", JsonArray(racers))
         }

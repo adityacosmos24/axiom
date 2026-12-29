@@ -389,6 +389,14 @@ $('ghost').onclick = () => {
   $('ghost').setAttribute('aria-pressed', ghostOn);
   go(t);
 };
+if (world.idealLine) {
+  $('line').hidden = false;
+  $('line').onclick = () => {
+    world.idealLine.visible = !world.idealLine.visible;
+    $('line').setAttribute('aria-pressed', world.idealLine.visible);
+    go(t);
+  };
+}
 $('data').onclick = () => {
   dataOn = !dataOn;
   document.body.classList.toggle('data', dataOn);

@@ -175,6 +175,9 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                         put("laps", laps.size)
                         put("tips", report["tips"] ?: JsonArray(emptyList()))
                         put("quality", report["quality"] ?: JsonNull)
+                        put("ideal", Insight.ideal(report))
+                        put("kerbs", Insight.kerbs(report))
+                        put("best_corners", Insight.bestCorners(report))
                     }
                     db.exec(
                         "update session_riders set status = 'processed', best_lap = ?, laps = ?, summary = ?, error = null where session_id = ? and user_id = ?",
@@ -471,6 +474,7 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                             r.str("name")!!,
                             r["laps"] as? JsonArray ?: JsonArray(emptyList()),
                             (r["summary"] as? JsonObject)?.get("tips") as? JsonArray ?: JsonArray(emptyList()),
+                            (r["summary"] as? JsonObject)?.get("ideal") as? JsonObject,
                         )
                     val (text, source) = coach.words(facts)
                     val out = buildJsonObject {

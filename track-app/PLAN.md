@@ -109,6 +109,11 @@ Latest test build: `release/axiom-1.0.apk`. Server: `server/` (`docker compose u
 - [x] Background recording of every sensor, with automatic start and stop (virtual phone only)
 - [x] Track survey tool: walk both edges, the app makes the map (simulated walks only)
 - [x] Lap times, sectors and coaching tips for each recording
+- [x] First real track: Aruani Grid (Sarjapura Road), surveyed from action-camera video and phone GPS (see survey/)
+- [x] Corner by corner: entry, slowest and exit speed, braking point and peak, trail braking, coasting, throttle point, peak grip, time lost to the best lap
+- [x] Kerb strikes from sharp vertical jolts, placed on the corner and marked apex or track-out
+- [x] Ideal line (minimum curvature inside the measured edges) and a lap-time model fitted to the driver's best lap: target lap, and where the time is; shown in the replay (Line) and the coach
+- [ ] Check these against a session filmed and phone-recorded at the same time (tuned so far on recordings rebuilt from the video)
 - [x] Live lap timer in the pocket, refined by the engine and spoken through a headset (virtual phone only)
 - [ ] Sensor check for each phone, and a comparison of chest, sleeve and trouser pockets
 - [ ] Real kart sessions compared with a transponder, survey-grade GPS or GoPro finish-line frames
