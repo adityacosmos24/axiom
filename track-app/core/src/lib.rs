@@ -4,6 +4,7 @@ mod android;
 pub mod ffi;
 pub mod format;
 pub mod import;
+pub mod insight;
 pub mod solver;
 pub mod survey;
 pub mod track;
@@ -26,7 +27,14 @@ pub fn process(recording: &[u8], track: &[u8]) -> Result<String, String> {
         return Err(format!("This recording was not made at {}.", tr.name));
     }
     let sol = solver::solve(&s, Some(&tr))?;
-    let mut j = serde_json::to_value(analysis::report(&sol, &tr)).map_err(|e| e.to_string())?;
+    let rep = analysis::report(&sol, &tr);
+    let drives = insight::corner_drives(&rep.trace, &rep.laps, &rep.corners, &tr);
+    let kerbs = insight::kerbs(&s.accel, &rep.trace, &rep.laps, &rep.corners, &tr);
+    let ideal = insight::ideal(&rep.trace, &rep.laps, &rep.corners, &tr);
+    let mut j = serde_json::to_value(&rep).map_err(|e| e.to_string())?;
+    j["corner_drives"] = serde_json::json!(drives);
+    j["kerbs"] = serde_json::json!(kerbs);
+    j["ideal"] = serde_json::json!(ideal);
     j["meta"] = s.meta.unwrap_or_default();
     j["clock"] = serde_json::json!(s.clock);
     j["quality"] = serde_json::json!({ "converged": sol.converged, "iterations": sol.iterations, "gps_points": sol.gps_used, "gps_delay_s": sol.delay, "file": s.health,

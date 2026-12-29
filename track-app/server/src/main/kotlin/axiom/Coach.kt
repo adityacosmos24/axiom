@@ -17,7 +17,7 @@ class Coach(
         runCatching { if (System.getenv("ANTHROPIC_API_KEY").isNullOrBlank()) null else AnthropicOkHttpClient.fromEnv() }.getOrNull()
 ) {
     /** The facts for one rider's session, one per line, as the engine gave them. */
-    fun facts(name: String, laps: JsonArray, tips: JsonArray): List<String> {
+    fun facts(name: String, laps: JsonArray, tips: JsonArray, ideal: JsonObject? = null): List<String> {
         val times = laps.mapNotNull { it.jsonObject["time"]?.jsonPrimitive?.doubleOrNull }
         if (times.isEmpty()) return emptyList()
         val best = times.min()
@@ -38,6 +38,16 @@ class Coach(
                             .format(o["loss"]!!.jsonPrimitive.double)
                     )
                 }
+            ideal?.let { i ->
+                val gain = i["gain"]?.jsonPrimitive?.doubleOrNull ?: return@let
+                val target = i["ideal_time"]?.jsonPrimitive?.doubleOrNull ?: return@let
+                if (gain < 0.05) return@let
+                add("Ideal line: about %.1f s a lap, a %.1f s lap is possible".format(gain, target))
+                (i["corners"] as? JsonArray).orEmpty().take(2).forEach { c ->
+                    val o = c.jsonObject
+                    add("Line at turn ${o["corner"]}: %.2f s".format(o["gain"]!!.jsonPrimitive.double))
+                }
+            }
         }
     }
 
@@ -46,9 +56,13 @@ class Coach(
         if (facts.isEmpty()) return "No complete laps yet."
         val best = facts.first { it.startsWith("Best lap") }.removePrefix("Best lap: ")
         val turns = facts.filter { it.startsWith("Turn ") }
+        val line = facts.firstOrNull { it.startsWith("Ideal line: ") }?.removePrefix("Ideal line: ")
+        val lineTurns = facts.filter { it.startsWith("Line at turn ") }.map { it.removePrefix("Line at ").substringBefore(":") }
         return "Your best was $best." +
             if (turns.isEmpty()) " Every corner was within what your phone can measure of your best lap."
-            else " The most time went at " + turns.joinToString("; ") { it.substringBefore(";") } + ". Compare those corners in the replay."
+            else
+                " The most time went at " + turns.joinToString("; ") { it.substringBefore(";") } + ". Compare those corners in the replay." +
+                    (line?.let { " A better line is worth $it" + (if (lineTurns.isEmpty()) "." else ", most of it at ${lineTurns.joinToString(" and ")}.") } ?: "")
     }
 
     /** Claude's wording, if available and every number checks out; otherwise the rules. Returns (text, source). */
