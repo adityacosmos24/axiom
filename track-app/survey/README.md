@@ -12,6 +12,7 @@ Results for Aruani Grid:
 | Height | 0.6 m of rise and fall; the two days agree to 3 cm median (r 0.95) |
 | Position | placed on 33 phone GPS fixes from two sessions: about ±2 m (`shift_sd` 2.0) |
 | Corners (engine rule) | 15 |
+| Third day (17 Oct, not used to build the map) | its laps fit the map with 96% of the path inside the edges and 1.8 m median from the centre line; scale agrees with the two map days to 0.1% |
 | Engine check | a `.trk` built from the 26 Dec session (`make_trk.py`) gives laps within 0.02–0.23 s of the video timing |
 
 ![road map](results/aruani-grid-road-map.png)
@@ -22,7 +23,7 @@ Work in a data folder (`SURVEY_DIR`, the default is the current folder) laid out
 
 1. **Camera motion** (the DJI `djmd` track: attitude quaternion and accelerometer at 60 Hz):
    `ffmpeg -i V.MP4 -map 0:d:0 -c copy -f data V.djmd && python3 imu.py V.djmd V.imu.csv && python3 laps.py V.imu.csv` (writes the heading, used for pairing).
-2. **Camera path (COLMAP)**: `run_session.sh` extracts frames at 3 fps (1600×1200, bottom 46% masked), runs fisheye features, builds lap-to-lap pairs from the heading (`pairs_yaw.py`) and matches them. Then `chunk_map.sh` maps in overlapping 600-frame chunks, merges them, re-triangulates and bundle-adjusts. Hardware decode (`-hwaccel videotoolbox`) makes extraction about 15× faster on a Mac.
+2. **Camera path (COLMAP)**: `run_session.sh` extracts frames at 3 fps (1600×1200, bottom 46% masked), runs fisheye features, builds lap-to-lap pairs from the heading (`pairs_yaw.py`) and matches them. Then `chunk_map.sh` maps in overlapping 600-frame chunks, merges them, drops cameras a bad join left far from the rest (`drop_far.py`), re-triangulates, bundle-adjusts and drops runaway points (set `PY` to a Python with the requirements). COLMAP 4's `global_mapper` is the faster alternative being tested. Hardware decode (`-hwaccel videotoolbox`) makes extraction about 15× faster on a Mac.
 3. **Scale and orientation**: `topview.py MODEL OSM_WAYS.json SCALE OUT.png` fits the camera path to the OpenStreetMap outline (scale, rotation, mirror, ICP). It writes `OUT.png.npy`, the 2D path in metres. `imuscale.py` cross-checks the scale against the accelerometer, and `laps_gate.py` times laps at a gate.
 4. **Reference line**: `build_track.py` averages the laps into a first centre line (v1). It's only the starting point for step 5.
 5. **Road edges**: `ground_points.py` segments road with SegFormer-B5 (ADE20K) and projects road and not-road pixels onto the ground. Camera height comes from the 3D points; `hcal.py` checks it by near/far consistency. `edges.py REF.json OUT ground_A.npz@k,ground_B.npz@k [gps_fit.json]` builds a road-probability grid at 0.2 m and finds both edges every 0.5 m along the normals. It guards against hairpins and junctions, iterates the centre line and writes the track JSON and KML. `@k` corrects one session's camera height.
