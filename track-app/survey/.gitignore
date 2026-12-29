@@ -1,0 +1,13 @@
+# Working data stays out of the repo: video frames, COLMAP models, IMU dumps, location history.
+s[0-9]*/
+imu/
+gps/
+edges/
+telemetry/
+engine_test/
+sessions.json
+*.MP4
+*.npz
+*.npy
+*.trk
+__pycache__/
