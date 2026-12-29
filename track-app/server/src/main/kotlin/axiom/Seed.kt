@@ -27,18 +27,63 @@ class Seed(
                 Account("kabir@axiom.test", "Kabir", "rider", "axiom-rider-2026"),
             )
 
+        /** Owner of the surveyed Aruani Grid map, so it is listed as an official track. */
+        val ARUANI = Account("aruani@axiom.test", "Aruani Grid", "owner", "axiom-owner-2026")
+
+        /** Length of a closed centre line, in metres. */
+        fun length(map: JsonObject): Double {
+            val c = map["centre"]!!.jsonArray
+            return c.indices.sumOf { i ->
+                val a = c[i].jsonArray
+                val b = c[(i + 1) % c.size].jsonArray
+                Math.hypot(b[0].jsonPrimitive.double - a[0].jsonPrimitive.double, b[1].jsonPrimitive.double - a[1].jsonPrimitive.double)
+            }
+        }
+
         /** Where the sample files are: next to the server in Docker, or in the source tree. */
         fun files(): File = listOf(File(env("SEED_DIR", "seed")), File("server/seed")).first { File(it, "axiom-ring.json").exists() }
     }
 
+    /**
+     * Aruani Grid, Sarjapura Road: mapped from two filmed sessions (camera poses, measured road edges) and placed on the rider's phone GPS.
+     * Added once, also to a database seeded before the map existed.
+     */
+    private fun surveyed(dir: File) {
+        val f = File(dir, "aruani-grid.json")
+        if (!f.exists() || db.one("select 1 from tracks where name = ?", "Aruani Grid") != null) return
+        val a = ARUANI
+        val owner =
+            UUID.fromString(
+                (db.one("select id from users where email = ?", a.email)
+                        ?: db.one("insert into users(email, name, role, pass_hash) values (?,?,?,?) returning id", a.email, a.name, a.role, Passwords.hash(a.password)))!!
+                    .str("id")
+            )
+        val map = Json.parseToJsonElement(f.readText()).jsonObject
+        val o = map["origin"]!!.jsonArray
+        val hw = map["half_width"]!!.jsonArray.map { it.jsonPrimitive.double }.sorted()
+        db.one(
+            "insert into tracks(owner_id, name, city, lat, lon, length_m, width_m, source, map) values (?,?,?,?,?,?,?,?,?) returning id",
+            owner,
+            "Aruani Grid",
+            "Sarjapura Road, Bengaluru",
+            o[0].jsonPrimitive.double,
+            o[1].jsonPrimitive.double,
+            length(map),
+            2 * hw[hw.size / 2],
+            "video survey",
+            map,
+        )
+    }
+
     fun run() {
-        if (db.one("select 1 from users where email = ?", ACCOUNTS[0].email) != null) return
         val dir =
             runCatching { files() }
                 .getOrElse {
                     System.err.println("Seed files not found; skipping sample data.")
                     return
                 }
+        surveyed(dir)
+        if (db.one("select 1 from users where email = ?", ACCOUNTS[0].email) != null) return
         val id =
             ACCOUNTS.associate { a ->
                 a.email to
@@ -57,13 +102,7 @@ class Seed(
 
         val map = Json.parseToJsonElement(File(dir, "axiom-ring.json").readText()).jsonObject
         val o = map["origin"]!!.jsonArray
-        val c0 = map["centre"]!!.jsonArray
-        val len =
-            c0.indices.sumOf { i ->
-                val a = c0[i].jsonArray
-                val b = c0[(i + 1) % c0.size].jsonArray
-                Math.hypot(b[0].jsonPrimitive.double - a[0].jsonPrimitive.double, b[1].jsonPrimitive.double - a[1].jsonPrimitive.double)
-            }
+        val len = length(map)
         val track =
             UUID.fromString(
                 db.one(
