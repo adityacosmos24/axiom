@@ -12,7 +12,7 @@ Results for Aruani Grid:
 | Height | 0.6 m of rise and fall; the two days agree to 3 cm median (r 0.95) |
 | Position | placed on 33 phone GPS fixes from two sessions: about ±2 m (`shift_sd` 2.0) |
 | Corners (engine rule) | 15 |
-| Third day (17 Oct, not used to build the map) | its laps fit the map with 96% of the path inside the edges and 1.8 m median from the centre line; scale agrees with the two map days to 0.1% |
+| Third day (17 Oct, not used to build the map) | its laps fit the map with 96% of the path inside the edges; centre-line length within 0.8%; width within 0.2-0.5 m. Its edges agree to 1.2-1.7 m median (`compare_days.py`), against 0.5 m between the two map days: its own model is bent by 2-3.6 m in three stretches, where both edges move together |
 | Engine check | a `.trk` built from the 26 Dec session (`make_trk.py`) gives laps within 0.02–0.23 s of the video timing |
 
 ![road map](results/aruani-grid-road-map.png)
