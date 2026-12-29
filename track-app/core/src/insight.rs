@@ -103,7 +103,8 @@ pub fn corner_drives(tr: &Trace, laps: &[Lap], cs: &[Corner], track: &Track) -> 
                 min_at: x[jmin],
                 exit_kmh: v[v.len() - 1] * 3.6,
                 brake_at: brake.map(|j| -x[j]),
-                brake_peak_g: -fa.iter().fold(0.0f64, |a, b| a.min(*b)) / G,
+                // up to the slowest point only: past it, the window can reach the braking for the next corner
+                brake_peak_g: -fa[..=jmin].iter().fold(0.0f64, |a, b| a.min(*b)) / G,
                 trail_s: (0..x.len()).filter(|&j| fa[j] < -BRAKE && sa[j].abs() > 0.4 * G).count() as f64 * dt,
                 coast_s: (0..x.len()).filter(|&j| fa[j].abs() < THROTTLE && sa[j].abs() < 0.3 * G).count() as f64 * dt,
                 throttle_at: drive.map(|j| x[j]),
