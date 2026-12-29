@@ -1,0 +1,8 @@
+# Python 3.12+. Also needed on PATH: ffmpeg, colmap (4.x), sqlite3.
+numpy
+scipy
+matplotlib
+pillow
+# road segmentation (ground_points.py): SegFormer-B5 via transformers; runs on Apple MPS, CUDA or CPU
+torch
+transformers
