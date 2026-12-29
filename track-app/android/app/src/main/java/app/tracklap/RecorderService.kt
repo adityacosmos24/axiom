@@ -82,7 +82,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
 
         fun surveys(c: Context) = File(c.filesDir, "surveys")
 
-        fun tracks(c: Context) = File(c.filesDir, "tracks")
+        fun tracks(c: Context) = File(c.filesDir, "tracks").also { Bundled.install(c.applicationContext ?: c, it) }
 
         fun mark(c: Context, what: String) {
             c.startService(Intent(c, RecorderService::class.java).setAction(MARK).putExtra("what", what))

@@ -20,6 +20,7 @@ android {
     sourceSets["androidTest"].assets.directories.add("../../core/tests/data")
     sourceSets["test"].resources.directories.add("../../core/tests/data")
     sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("replay-assets").get().asFile.path)
+    sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("track-assets").get().asFile.path)
 }
 
 val engine = tasks.register<Exec>("buildEngine") {
@@ -35,7 +36,12 @@ val replay = tasks.register<Sync>("replayAssets") {
     from(src.resolve("node_modules/three/examples/jsm")) { include("objects/Sky.js", "geometries/RoundedBoxGeometry.js", "controls/OrbitControls.js"); into("node_modules/three/examples/jsm") }
     from(src.resolve("node_modules/mediabunny/dist/bundles")) { include("mediabunny.min.mjs"); into("node_modules/mediabunny/dist/bundles") }
 }
-tasks.named("preBuild") { dependsOn(engine, replay) }
+// surveyed tracks that ship with the app, for practice without a server: the same files the server seeds
+val tracks = tasks.register<Sync>("bundledTracks") {
+    from(rootDir.resolve("../server/seed")) { include("aruani-grid.json") }
+    into(layout.buildDirectory.dir("track-assets/tracks"))
+}
+tasks.named("preBuild") { dependsOn(engine, replay, tracks) }
 
 dependencies {
     val compose = platform("androidx.compose:compose-bom:2025.06.00")

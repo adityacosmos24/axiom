@@ -110,6 +110,7 @@ Latest test build: `release/axiom-1.0.apk`. Server: `server/` (`docker compose u
 - [x] Track survey tool: walk both edges, the app makes the map (simulated walks only)
 - [x] Lap times, sectors and coaching tips for each recording
 - [x] First real track: Aruani Grid (Sarjapura Road), surveyed from action-camera video and phone GPS (see survey/)
+- [x] Aruani Grid ships inside the app, so practice there works with no server and no walk round (android/BUILDING.md)
 - [x] Corner by corner: entry, slowest and exit speed, braking point and peak, trail braking, coasting, throttle point, peak grip, time lost to the best lap
 - [x] Kerb strikes from sharp vertical jolts, placed on the corner and marked apex or track-out
 - [x] Ideal line (minimum curvature inside the measured edges) and a lap-time model fitted to the driver's best lap: target lap, and where the time is; shown in the replay (Line) and the coach
