@@ -2,6 +2,7 @@ package app.tracklap.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -95,6 +96,13 @@ private fun Results(rec: File, m: TrackMap, q: LapReport, onBoard: () -> Unit) {
     val side = remember(sel) { cut("side_accel", range) }
     val fwd = remember(sel) { cut("forward_accel", range) }
     var scrub by remember(sel) { mutableStateOf<Int?>(null) }
+    // colour the line like a race line (brake red, throttle green), or by speed
+    var byPedals by remember { mutableStateOf(true) }
+    val pedal = remember(sel) {
+        val th = cut("throttle_est", range)
+        val br = cut("brake_est", range)
+        if (th != null && br != null) pedals(th, br) else null
+    }
     val allSpeed = tr["speed"]
     val vmin = remember { q.laps.flatMap { l -> q.range(l).map { allSpeed?.get(it) ?: 0f } }.minOrNull() ?: 0f }
     val vmax = remember { q.laps.flatMap { l -> q.range(l).map { allSpeed?.get(it) ?: 0f } }.maxOrNull() ?: 1f }
@@ -136,11 +144,42 @@ private fun Results(rec: File, m: TrackMap, q: LapReport, onBoard: () -> Unit) {
         Appear(1) {
             Panel(padding = 16.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Overline("Lap ${cur.number}  ·  coloured by speed", modifier = Modifier.weight(1f))
+                    Overline("Lap ${cur.number}", modifier = Modifier.weight(1f))
                     if (cur.best) Pill("Best", Ax.Amber) else Pill("+%.2f".format(Locale.US, cur.time - bl.time), Ax.Fog)
                 }
-                TrackCanvas(m, Modifier.fillMaxWidth().aspectRatio(1.05f), xs, ys, sp, vmin, vmax, turns, scrub, key = sel)
-                RampLegend("%.0f km/h".format(Locale.US, vmin * 3.6f), "%.0f km/h".format(Locale.US, vmax * 3.6f))
+                if (pedal != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = .05f)).padding(3.dp)) {
+                        for ((k, label) in listOf(true to "Brake & throttle", false to "Speed")) {
+                            val on = byPedals == k
+                            Box(
+                                Modifier.weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (on) Color.White.copy(alpha = .14f) else Color.Transparent)
+                                    .clickable { byPedals = k }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { Text(label, color = if (on) Ax.Mist else Ax.Fog, style = MaterialTheme.typography.labelLarge) }
+                        }
+                    }
+                }
+                val usePedals = byPedals && pedal != null
+                if (usePedals) TrackCanvas(m, Modifier.fillMaxWidth().aspectRatio(1.05f), xs, ys, pedal, 0f, 1f, turns, scrub, key = sel, colours = PedalRamp)
+                else TrackCanvas(m, Modifier.fillMaxWidth().aspectRatio(1.05f), xs, ys, sp, vmin, vmax, turns, scrub, key = sel)
+                if (usePedals) RampLegend("Braking", "Throttle", colours = PedalRamp)
+                else RampLegend("%.0f km/h".format(Locale.US, vmin * 3.6f), "%.0f km/h".format(Locale.US, vmax * 3.6f))
+                if (usePedals) {
+                    Spacer(Modifier.height(10.dp))
+                    val n = pedal!!.size.coerceAtLeast(1)
+                    val brake = pedal.count { it < .42f } * 100 / n
+                    val full = pedal.count { it > .9f } * 100 / n
+                    val coast = 100 - brake - pedal.count { it > .58f } * 100 / n
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Share("Full throttle", "$full%", PedalRamp[4], Modifier.weight(1f))
+                        Share("Coasting", "${coast.coerceAtLeast(0)}%", PedalRamp[2], Modifier.weight(1f))
+                        Share("Braking", "$brake%", PedalRamp[0], Modifier.weight(1f))
+                    }
+                }
                 if (ds != null && sp != null) {
                     Spacer(Modifier.height(16.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -152,7 +191,16 @@ private fun Results(rec: File, m: TrackMap, q: LapReport, onBoard: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    SpeedTrace(ds, sp, if (cur.best) null else bds, if (cur.best) null else bsp, q.corners.map { it.number to it.start }, Modifier.fillMaxWidth().height(150.dp)) { scrub = it }
+                    SpeedTrace(
+                        ds,
+                        sp,
+                        if (cur.best) null else bds,
+                        if (cur.best) null else bsp,
+                        q.corners.map { it.number to it.start },
+                        Modifier.fillMaxWidth().height(150.dp),
+                        value = if (usePedals) pedal else null,
+                        colours = PedalRamp,
+                    ) { scrub = it }
                     Text("Drag across the chart to follow the lap on the map.", color = Ax.Dim, style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -273,6 +321,18 @@ private fun Results(rec: File, m: TrackMap, q: LapReport, onBoard: () -> Unit) {
         }
     }
 }
+
+/** One share of the lap, with its colour. */
+@Composable
+private fun Share(label: String, value: String, colour: Color, modifier: Modifier) =
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(colour.copy(alpha = .12f)).padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(colour))
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = Ax.Fog, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
+        Text(value, style = MaterialTheme.typography.titleLarge.merge(Tabular))
+    }
 
 @Composable
 private fun TurnCard(d: LapReport.Drive, c: LapReport.Corner?, ideal: Double?) =

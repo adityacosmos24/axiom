@@ -36,6 +36,28 @@ import kotlin.math.min
 /** Slow to fast: cool sky, mint, warm amber, hot ember. */
 val SpeedRamp = listOf(Color(0xFF60A5FA), Color(0xFF34D399), Color(0xFFFFB547), Color(0xFFFF5F2E))
 
+/** Like a race line: hard braking red, lifting orange, coasting yellow, part throttle lime, full throttle green. */
+val PedalRamp = listOf(Color(0xFFEF4444), Color(0xFFF97316), Color(0xFFFACC15), Color(0xFFA3E635), Color(0xFF22C55E))
+
+/**
+ * Brake and throttle as one number for [PedalRamp]: 0 is full braking, .5 coasting, 1 full throttle. From the engine's estimates
+ * (which allow for drag, so full throttle at top speed still shows green), smoothed over [window] samples (0.7 s).
+ */
+fun pedals(throttle: FloatArray, brake: FloatArray, window: Int = 7): FloatArray {
+    val n = throttle.size
+    // the estimate is a share of the kart's top drive, so a driver flat out on a kart that is already quick reads about 0.6: green from there
+    val v = FloatArray(n) { if (brake[it] > .05f) .5f - .5f * (brake[it] * 1.4f).coerceAtMost(1f) else .5f + .5f * (throttle[it] / .6f).coerceAtMost(1f) }
+    return FloatArray(n) { i ->
+        var s = 0f
+        var k = 0
+        for (j in (i - window / 2).coerceAtLeast(0)..(i + window / 2).coerceAtMost(n - 1)) {
+            s += v[j]
+            k++
+        }
+        s / k
+    }
+}
+
 fun ramp(t: Float, colours: List<Color> = SpeedRamp): Color {
     val x = t.coerceIn(0f, 1f) * (colours.size - 1)
     val i = x.toInt().coerceAtMost(colours.size - 2)
@@ -66,6 +88,7 @@ fun TrackCanvas(
     turns: List<Triple<Int, Double, Boolean>> = emptyList(), // number, distance from the finish (m), turns left
     marker: Int? = null,
     key: Any? = lineX,
+    colours: List<Color> = SpeedRamp,
 ) {
     val p = drawIn(key)
     val text = rememberTextMeasurer()
@@ -98,7 +121,7 @@ fun TrackCanvas(
             val m = (lineX.size * p).toInt().coerceIn(1, lineX.size)
             val span = (vmax - vmin).takeIf { it > 1e-3f } ?: 1f
             for (pass in 0..1) for (i in 1 until m) {
-                val c = if (value != null) ramp((value[i] - vmin) / span) else Ax.Ember
+                val c = if (value != null) ramp((value[i] - vmin) / span, colours) else Ax.Ember
                 drawLine(
                     if (pass == 0) c.copy(alpha = .22f) else c,
                     at(lineX[i - 1], lineY[i - 1]),
@@ -135,11 +158,15 @@ fun TrackCanvas(
 
 /** A legend strip for the speed colours. */
 @Composable
-fun RampLegend(lo: String, hi: String, modifier: Modifier = Modifier) =
+fun RampLegend(lo: String, hi: String, modifier: Modifier = Modifier, colours: List<Color> = SpeedRamp, mid: String? = null) =
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(lo, color = Ax.Fog, style = MaterialTheme.typography.labelMedium)
         Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(SpeedRamp)))
+        Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(colours)), contentAlignment = Alignment.Center) {}
+        mid?.let {
+            Spacer(Modifier.width(8.dp))
+            Text(it, color = Ax.Fog, style = MaterialTheme.typography.labelMedium)
+        }
         Spacer(Modifier.width(8.dp))
         Text(hi, color = Ax.Fog, style = MaterialTheme.typography.labelMedium)
     }
@@ -205,6 +232,8 @@ fun SpeedTrace(
     refSpeed: FloatArray?,
     turns: List<Pair<Int, Double>>,
     modifier: Modifier = Modifier,
+    value: FloatArray? = null,
+    colours: List<Color> = SpeedRamp,
     onScrub: (Int?) -> Unit,
 ) {
     val text = rememberTextMeasurer()
@@ -258,8 +287,13 @@ fun SpeedTrace(
             drawPath(path, c, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         if (refDist != null && refSpeed != null) line(refDist, refSpeed, SolidColor(Ax.Sky.copy(alpha = .55f)), 1.6.dp.toPx(), 1f)
-        // fill under the lap, then the lap itself in the speed colours
-        line(dist, speed, Brush.horizontalGradient(SpeedRamp), 2.6.dp.toPx(), p)
+        // the lap itself, each piece in the map's colours
+        if (value != null) {
+            for (i in 1 until dist.size) {
+                if (dist[i] > p * len) break
+                drawLine(ramp(value[i], colours), Offset(sx(dist[i - 1]), sy(speed[i - 1])), Offset(sx(dist[i]), sy(speed[i])), 2.8.dp.toPx(), StrokeCap.Round)
+            }
+        } else line(dist, speed, Brush.horizontalGradient(SpeedRamp), 2.6.dp.toPx(), p)
         cursor?.let { x ->
             drawLine(Color.White.copy(alpha = .5f), Offset(x, 0f), Offset(x, h), 1.dp.toPx())
             val d = x / w * len
