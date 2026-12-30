@@ -15,7 +15,7 @@ import org.json.JSONObject
 class ApiException(val code: Int, message: String) : Exception(message)
 
 /** The signed-in person, as the server describes them. */
-data class Me(val id: String, val email: String, val name: String, val role: String) {
+data class Me(val id: String, val email: String, val name: String, val role: String, val kart: String = "", val colour: Int = 0) {
     val owner
         get() = role == "owner"
 }
@@ -37,7 +37,15 @@ class Api(context: Context) {
     val signedIn
         get() = token != null && me != null
 
-    private fun parseMe(j: JSONObject) = Me(j.getString("id"), j.getString("email"), j.getString("name"), j.getString("role"))
+    private fun parseMe(j: JSONObject) =
+        Me(j.getString("id"), j.getString("email"), j.getString("name"), j.getString("role"), j.optString("kart"), j.optInt("colour"))
+
+    /** Saves the driver profile on the server, so it is the same on every phone you sign in on. */
+    suspend fun updateMe(name: String, kart: String, colour: Int) {
+        val u = JSONObject(call("PUT", "/api/me", JSONObject().put("name", name).put("kart", kart).put("colour", colour).toString()))
+        prefs.edit().putString("me", u.toString()).apply()
+        me = parseMe(u)
+    }
 
     private fun keep(j: JSONObject) {
         token = j.getString("token")

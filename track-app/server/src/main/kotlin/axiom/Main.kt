@@ -85,7 +85,7 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
             .withClaim("role", role)
             .withExpiresAt(Date(System.currentTimeMillis() + 30L * 86400_000))
             .sign(algorithm)
-    fun user(id: Any) = db.one("select id, email, name, role, created_at from users where id = ?", id)
+    fun user(id: Any) = db.one("select id, email, name, role, kart, colour, created_at from users where id = ?", id)
     fun dir(session: UUID) = File(c.data, "sessions/$session").apply { mkdirs() }
     fun trackFile(id: UUID) =
         File(c.data, "tracks/$id.json").also { f ->
@@ -250,6 +250,17 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
             }
             authenticate {
                 get("/me") { call.json(user(call.me()) ?: notFound()) }
+                put("/me") { // the driver profile: name, kart number and colour, the same on every phone you sign in on
+                    val b = call.body()
+                    val name = b.str("name")?.trim().orEmpty()
+                    val kart = b.str("kart")?.trim().orEmpty()
+                    val colour = b.str("colour")?.toIntOrNull() ?: 0
+                    if (name.isEmpty() || name.length > 40) bad("A name of 1 to 40 characters, please.")
+                    if (kart.length > 6) bad("A kart number of up to 6 characters, please.")
+                    if (colour !in 0..5) bad("colour must be 0 to 5.")
+                    db.one("update users set name = ?, kart = ?, colour = ? where id = ? returning id", name, kart, colour, call.me())
+                    call.json(user(call.me()) ?: notFound())
+                }
 
                 // --- tracks ---
                 get("/tracks") {

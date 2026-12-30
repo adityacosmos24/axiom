@@ -203,6 +203,16 @@ object Board {
 
     /** You, as other phones will see you. Null until you have set a name. */
     fun me(c: Context): Driver? {
+        // signed in: your account is your driver, kept on the server
+        val api = app.tracklap.net.Api.get(c)
+        val acct = api.me?.takeIf { api.signedIn }
+        if (acct != null) {
+            val id = if (acct.name.equals(ADMIN.name, true)) ADMIN.id else acct.id
+            val p = prefs(c)
+            if (p.getString("id", null) != id || p.getString("name", null) != acct.name || p.getString("kart", "") != acct.kart || p.getInt("colour", -1) != acct.colour)
+                return setMe(c, acct.name, acct.kart, acct.colour, id)
+            return Driver(id, acct.name, acct.kart, acct.colour, if (id == ADMIN.id) ADMIN.badge else "")
+        }
         val p = prefs(c)
         val name = p.getString("name", null) ?: return null
         val id = p.getString("id", null)!!
@@ -213,10 +223,10 @@ object Board {
     }
 
     @Synchronized
-    fun setMe(c: Context, name: String, kart: String, colour: Int): Driver {
+    fun setMe(c: Context, name: String, kart: String, colour: Int, account: String? = null): Driver {
         val p = prefs(c)
         val old = p.getString("id", null)
-        val id = if (name.trim().equals(ADMIN.name, true)) ADMIN.id else if (old == null || old == ADMIN.id) UUID.randomUUID().toString().take(12) else old
+        val id = account ?: if (name.trim().equals(ADMIN.name, true)) ADMIN.id else if (old == null || old == ADMIN.id) UUID.randomUUID().toString().take(12) else old
         p.edit().putString("id", id).putString("name", name.trim()).putString("kart", kart.trim()).putInt("colour", colour).apply()
         val me = Driver(id, name.trim(), kart.trim(), colour, if (id == ADMIN.id) ADMIN.badge else "")
         // your own results carry your newest name, and follow you if your id changed

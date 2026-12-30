@@ -93,6 +93,8 @@ class Db(url: String, user: String, password: String) {
             create table if not exists users (
               id uuid primary key default gen_random_uuid(), email text unique not null, name text not null,
               role text not null check (role in ('owner','rider')), pass_hash text not null, created_at timestamptz not null default now());
+            alter table users add column if not exists kart text not null default '';
+            alter table users add column if not exists colour int not null default 0;
             create table if not exists tracks (
               id uuid primary key default gen_random_uuid(), owner_id uuid not null references users(id), name text not null, city text not null default '',
               lat double precision not null, lon double precision not null, length_m double precision not null, width_m double precision not null,
