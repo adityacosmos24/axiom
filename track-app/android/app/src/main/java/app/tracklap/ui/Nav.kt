@@ -17,6 +17,9 @@ import app.tracklap.net.Api
 import java.io.File
 import kotlinx.coroutines.launch
 
+/** Opens straight into starting a race, after signing in if needed. */
+const val RACE = "axiom://race"
+
 @Composable
 fun AxiomApp(link: String?, onLinkUsed: () -> Unit) {
     val ctx = LocalContext.current
@@ -29,7 +32,13 @@ fun AxiomApp(link: String?, onLinkUsed: () -> Unit) {
     fun home() = nav.navigate("home") { popUpTo(0) }
     // a join link: join, then open the session
     LaunchedEffect(link, api.signedIn) {
-        if (link != null && api.signedIn) {
+        // from practice: Race with friends, once signed in
+        if (link == RACE && api.signedIn) {
+            onLinkUsed()
+            nav.navigate("new-session?room=")
+            return@LaunchedEffect
+        }
+        if (link != null && link != RACE && api.signedIn) {
             val code = link.substringAfterLast('/')
             onLinkUsed()
             runCatching { api.join(code) }

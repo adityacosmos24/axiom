@@ -14,7 +14,9 @@ android {
         // where the app finds the Axiom server: the computer running Docker, as the Android emulator sees it
         buildConfigField("String", "SERVER", "\"${providers.gradleProperty("axiom.server").getOrElse("http://10.0.2.2:8090")}\"")
     }
-    buildTypes { debug { buildConfigField("boolean", "DEMO_LOGINS", "true") }; release { buildConfigField("boolean", "DEMO_LOGINS", "false") } }
+    // test accounts only exist on a server running on your own computer, never on the real one
+    val local = !providers.gradleProperty("axiom.server").getOrElse("http://10.0.2.2:8090").startsWith("https://")
+    buildTypes { debug { buildConfigField("boolean", "DEMO_LOGINS", "$local") }; release { buildConfigField("boolean", "DEMO_LOGINS", "false") } }
     buildFeatures { buildConfig = true; compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     sourceSets["androidTest"].assets.directories.add("../../core/tests/data")

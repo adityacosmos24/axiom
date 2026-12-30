@@ -24,12 +24,13 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
-        link.value = intent?.dataString
+        link.value = intent?.dataString ?: if (intent.getBooleanExtra(RACE_EXTRA, false)) app.tracklap.ui.RACE else null
         setContent { AxiomTheme { AxiomApp(link.value) { link.value = null } } }
     }
 
     companion object {
         const val ACCOUNTS = "accounts"
+        const val RACE_EXTRA = "race"
     }
 
     override fun onNewIntent(i: Intent) {

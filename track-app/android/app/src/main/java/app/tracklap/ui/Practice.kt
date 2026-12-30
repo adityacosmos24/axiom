@@ -319,12 +319,37 @@ private fun PracticeHome(onOpen: (File, File) -> Unit, onLive: () -> Unit, onBoa
                 }
         }
         Appear(4) {
+            Panel(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).glow(Ax.Sky, .22f),
+                onClick = {
+                    ctx.startActivity(
+                        Intent(ctx, app.tracklap.MainActivity::class.java)
+                            .putExtra(app.tracklap.MainActivity.ACCOUNTS, true)
+                            .putExtra(app.tracklap.MainActivity.RACE_EXTRA, true)
+                    )
+                },
+                padding = 18.dp,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Ax.Sky.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.QrCode2, null, tint = Ax.Sky, modifier = Modifier.size(26.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Race with friends", style = MaterialTheme.typography.titleLarge)
+                        Text("Start a race and show its QR code, or scan a friend's. Live timing for everyone.", color = Ax.Fog, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Icon(Icons.Rounded.ChevronRight, null, tint = Ax.Fog)
+                }
+            }
+        }
+        Appear(5) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Tile(Icons.Rounded.Timer, "Live timer", "Laps in your ear", Modifier.weight(1f), onLive)
                 Tile(Icons.Rounded.EmojiEvents, "Leaderboard", "You and your friends", Modifier.weight(1f), onBoard)
             }
         }
-        Appear(5) { MyStats(board, me, maps.firstOrNull()?.name) }
+        Appear(6) { MyStats(board, me, maps.firstOrNull()?.name) }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
             Text("Recordings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
             Text("${recs.size}", color = Ax.Fog, style = MaterialTheme.typography.titleMedium)
@@ -332,7 +357,7 @@ private fun PracticeHome(onOpen: (File, File) -> Unit, onLive: () -> Unit, onBoa
         if (loaded && recs.isEmpty())
             Panel { Empty(Icons.Rounded.Sensors, "No recordings yet", "Tap the big button, put the phone in a zipped chest pocket and drive.") }
         recs.forEachIndexed { i, f ->
-            Appear(6 + i) {
+            Appear(7 + i) {
                 RecordingCard(
                     f,
                     sums[f.name],
