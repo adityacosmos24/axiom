@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -68,12 +69,13 @@ private fun Tabs(tabs: List<Tab>, content: @Composable (Int) -> Unit) {
     } // screens handle the status bar themselves
 }
 
+/** Racing, for everyone signed in: join or start a race, watch one live, rooms of friends, tracks. */
 @Composable
-fun RiderHome(nav: NavHostController) =
+fun RaceHome(nav: NavHostController) =
     Tabs(
         listOf(
-            Tab("Home", Icons.Rounded.Home),
-            Tab("Sessions", Icons.Rounded.Timer),
+            Tab("Race", Icons.Rounded.SportsScore),
+            Tab("Races", Icons.Rounded.Timer),
             Tab("Rooms", Icons.Rounded.Groups),
             Tab("Tracks", Icons.Rounded.Route),
         )
@@ -87,27 +89,17 @@ fun RiderHome(nav: NavHostController) =
     }
 
 @Composable
-fun OwnerHome(nav: NavHostController) =
-    Tabs(listOf(Tab("Today", Icons.Rounded.Flag), Tab("Races", Icons.Rounded.EmojiEvents), Tab("Tracks", Icons.Rounded.Route))) {
-        when (it) {
-            0 -> OwnerToday(nav)
-            1 -> SessionsTab(nav)
-            else -> TracksTab(nav)
-        }
-    }
-
-@Composable
 private fun Header(nav: NavHostController, subtitle: String) {
     val me = Api.get(LocalContext.current).me
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Logo(30.dp)
-        Spacer(Modifier.width(12.dp))
+        val ctx = LocalContext.current
+        IconButton({ openHome(ctx) }, Modifier.offset(x = (-8).dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Home") }
         Column(Modifier.weight(1f)) {
             Text(
-                "${greeting()}, ${if (me?.owner == true) me.name else me?.name?.substringBefore(' ') ?: ""}",
+                "${greeting()}, ${me?.name?.substringBefore(' ') ?: ""}",
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -161,30 +153,30 @@ private fun Tile(icon: ImageVector, title: String, body: String, modifier: Modif
 private fun RiderToday(nav: NavHostController) {
     val ctx = LocalContext.current
     val api = Api.get(ctx)
-    val sessions = load { api.sessions().objects() }
+    val sessions = load(every = 5000) { api.sessions().objects() }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Header(nav, "Ready when you are") }
+        item { Header(nav, "Race with friends") }
         item {
             Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                 Appear(0) {
                     Hero(
                         Icons.Rounded.QrCodeScanner,
-                        "Join a session",
-                        "Scan the QR code at the track. Your laps, the live board and the replay come with it.",
+                        "Join a race",
+                        "Scan the race's QR code. Your laps stream live to everyone, and the results and replay come after.",
                         "Scan code",
                     ) {
-                        nav.navigate("scan")
+                        nav.navigate("scan?watch=false")
                     }
                 }
             }
         }
         item {
             Row(Modifier.padding(horizontal = 20.dp).height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Tile(Icons.Rounded.Groups, "Ride with friends", "Start a session and share its code", Modifier.weight(1f).fillMaxHeight()) {
+                Tile(Icons.Rounded.Flag, "Start a race", "Drive in it, or run it from the pit wall", Modifier.weight(1f).fillMaxHeight()) {
                     nav.navigate("new-session?room=")
                 }
-                Tile(Icons.Rounded.DirectionsRun, "Practice solo", "Record, time laps, map a track", Modifier.weight(1f).fillMaxHeight()) {
-                    ctx.startActivity(Intent(ctx, PracticeActivity::class.java))
+                Tile(Icons.Rounded.Visibility, "Watch a race", "Scan its code: every lap live", Modifier.weight(1f).fillMaxHeight()) {
+                    nav.navigate("scan?watch=true")
                 }
             }
         }
@@ -192,7 +184,7 @@ private fun RiderToday(nav: NavHostController) {
         val last = list.firstOrNull { it.text("status") == "finished" }
         val live = list.filter { it.text("status") != "finished" }
         if (live.isNotEmpty()) {
-            item { SectionTitle("Happening now") }
+            item { SectionTitle("Live now · tap to watch") }
             itemsIndexed(live) { i, s -> Appear(i) { SessionRow(s) { nav.navigate("session/${s.getString("id")}") } } }
         }
         if (last != null)
@@ -203,7 +195,7 @@ private fun RiderToday(nav: NavHostController) {
                 }
             }
         if (sessions.value?.isEmpty() == true)
-            item { Empty(Icons.Rounded.SportsMotorsports, "No sessions yet", "Scan a code at the track, or start one with friends.") }
+            item { Empty(Icons.Rounded.SportsMotorsports, "No races yet", "Scan a friend's code, or start one and show yours.") }
     }
 }
 
@@ -283,15 +275,14 @@ private fun SessionsTab(nav: NavHostController) {
     val api = Api.get(LocalContext.current)
     val l = load(every = 8000) { api.sessions().objects() }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { TopBar(if (api.me?.owner == true) "Races" else "Sessions") }
+        item { TopBar("Races") }
         item {
             Loaded(l) { list ->
                 if (list.isEmpty())
                     Empty(
                         Icons.Rounded.Timer,
                         "Nothing here yet",
-                        if (api.me?.owner == true) "Sessions you run will appear here, with every result."
-                        else "Sessions you join will appear here.",
+                        "Races you start, join or watch appear here, and your rooms' races too.",
                     )
             }
         }
@@ -307,62 +298,6 @@ private fun SessionsTab(nav: NavHostController) {
             itemsIndexed(done) { i, s -> Appear(i) { SessionRow(s) { nav.navigate("session/${s.getString("id")}") } } }
         }
     }
-}
-
-@Composable
-private fun OwnerToday(nav: NavHostController) {
-    val api = Api.get(LocalContext.current)
-    val sessions = load(every = 5000) { api.sessions().objects() }
-    val tracks = load { api.tracks().objects().filter { it.optString("ownerId") == api.me?.id } }
-    var picking by remember { mutableStateOf(false) }
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Header(nav, "Your track at a glance") }
-        item {
-            Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                Appear(0) {
-                    Hero(
-                        Icons.Rounded.QrCode2,
-                        "Start a session",
-                        "Riders scan your code to join. You watch their laps live and keep every result.",
-                        "Choose a track",
-                    ) {
-                        picking = true
-                    }
-                }
-            }
-        }
-        val list = sessions.value.orEmpty()
-        val active = list.filter { it.text("status") != "finished" }
-        item {
-            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Panel(Modifier.weight(1f)) { Stat("Running", "${active.size}", accent = if (active.isNotEmpty()) Ax.Mint else Ax.Mist) }
-                Panel(Modifier.weight(1f)) { Stat("Races", "${list.size}") }
-                Panel(Modifier.weight(1f)) { Stat("Tracks", "${tracks.value?.size ?: "–"}") }
-            }
-        }
-        if (active.isNotEmpty()) {
-            item { SectionTitle("Running now") }
-            itemsIndexed(active) { i, s -> Appear(i) { SessionRow(s) { nav.navigate("session/${s.getString("id")}") } } }
-        }
-        val recent = list.filter { it.text("status") == "finished" }.take(4)
-        if (recent.isNotEmpty()) {
-            item { SectionTitle("Recent races") }
-            itemsIndexed(recent) { i, s -> Appear(i) { SessionRow(s) { nav.navigate("session/${s.getString("id")}") } } }
-        }
-    }
-    if (picking)
-        TrackPicker(
-            tracks.value.orEmpty(),
-            { picking = false },
-            {
-                nav.navigate("import")
-                picking = false
-            },
-        ) { t ->
-            picking = false
-            pendingTrack = t.getString("id")
-            nav.navigate("new-session?room=")
-        }
 }
 
 /** The track chosen on the owner's home, handed to the new-session screen. */

@@ -61,16 +61,25 @@ fun SessionScreen(id: String, nav: NavHostController) {
                     item { Results(j, me, nav) }
                 } else {
                     if (hosting) item { HostPanel(j, riders) }
-                    if (mine != null) item { RiderPanel(j, mine) }
-                    if (riders.isNotEmpty()) {
+                    if (mine != null) item { RiderPanel(j, mine) } else if (!hosting) item { WatchPanel(j) }
+                    // everyone sees everyone live: the drivers, the host, room-mates and whoever came to watch
+                    item {
+                        SectionTitle(
+                            "Live timing",
+                            { Text("${riders.size} driver${if (riders.size == 1) "" else "s"}", color = Ax.Fog, modifier = Modifier.padding(end = 8.dp)) },
+                        )
+                    }
+                    item { PitWall(j) }
+                    val watching = j.optJSONArray("watchers")?.objects().orEmpty()
+                    if (watching.isNotEmpty())
                         item {
-                            SectionTitle(
-                                if (j.optString("status") == "live") "Live" else "Riders",
-                                { Text("${riders.size}", color = Ax.Fog, modifier = Modifier.padding(end = 8.dp)) },
+                            Text(
+                                "Watching: " + watching.joinToString { it.optString("name") },
+                                color = Ax.Fog,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                             )
                         }
-                        itemsIndexed(riders) { i, r -> Appear(i) { RiderRow(r, i) } }
-                    }
                 }
             }
         }
@@ -84,6 +93,28 @@ fun StatusPill(status: String) =
         "open" -> Pill("OPEN", Ax.Mint, dot = true)
         else -> Pill("FINISHED", Ax.Fog)
     }
+
+/** Someone who can see the race but is not in it (a room-mate, or watching): drive in it, or stay on the pit wall. */
+@Composable
+private fun WatchPanel(j: JSONObject) {
+    val api = Api.get(LocalContext.current)
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    Panel(Modifier.padding(20.dp)) {
+        Overline("You're on the pit wall", Ax.Sky)
+        Text("Every driver's lap clock, speed and gap, live. Going out too? Join as a driver.", color = Ax.Fog)
+        Spacer(Modifier.height(12.dp))
+        PrimaryButton("Drive in this race", Modifier.fillMaxWidth(), Icons.Rounded.SportsMotorsports, busy) {
+            scope.launch {
+                busy = true
+                runCatching { api.joinById(j.getString("id"), watch = false) }.onFailure { err = it.message }
+                busy = false
+            }
+        }
+        err?.let { Text(it, color = Ax.Rose, modifier = Modifier.padding(top = 8.dp)) }
+    }
+}
 
 /** The organiser's view: a code everyone can scan, then the controls to run it. */
 @Composable
@@ -122,7 +153,7 @@ private fun HostPanel(j: JSONObject, riders: List<JSONObject>) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Riders open Axiom and tap Join a session.",
+                    "Friends open Axiom, tap Race, then Join a race to drive or Watch a race for the pit wall.",
                     color = Ax.Fog,
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
@@ -672,14 +703,45 @@ fun NewSessionScreen(nav: NavHostController, room: String?) {
     val scope = rememberCoroutineScope()
     val tracks = load { api.tracks().objects() }
     var track by remember { mutableStateOf(pendingTrack.also { pendingTrack = null }) }
-    var title by remember { mutableStateOf(if (api.me?.owner == true) "Open practice" else "Laps with friends") }
+    var title by remember { mutableStateOf("Laps with friends") }
+    var driving by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
-        TopBar(if (api.me?.owner == true) "New session" else "Ride with friends", { nav.popBackStack() })
+        TopBar("Start a race", { nav.popBackStack() })
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(20.dp)) {
             item {
                 Field(title, { title = it }, "Name", icon = Icons.Rounded.Edit)
+                Spacer(Modifier.height(20.dp))
+                Overline("You")
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for ((on, label, icon) in listOf(
+                        Triple(true, "I'm driving", Icons.Rounded.SportsMotorsports),
+                        Triple(false, "I'm watching", Icons.Rounded.Visibility),
+                    )) {
+                        val chosen = driving == on
+                        Row(
+                            Modifier.weight(1f)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(if (chosen) Ax.Ember.copy(alpha = .12f) else Ax.Glass)
+                                .border(1.dp, if (chosen) Ax.Ember else Ax.Line, RoundedCornerShape(18.dp))
+                                .clickable { driving = on }
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(icon, null, tint = if (chosen) Ax.Ember else Ax.Fog)
+                            Spacer(Modifier.width(10.dp))
+                            Text(label, style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                }
+                Text(
+                    if (driving) "Your laps go on the board with everyone's." else "You run the race from the pit wall: everyone's laps live, none of your own.",
+                    color = Ax.Fog,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
                 Spacer(Modifier.height(20.dp))
                 Overline("Track")
                 Spacer(Modifier.height(10.dp))
@@ -718,7 +780,7 @@ fun NewSessionScreen(nav: NavHostController, room: String?) {
             PrimaryButton("Create and show the code", Modifier.fillMaxWidth(), Icons.Rounded.QrCode2, busy, enabled = track != null) {
                 scope.launch {
                     busy = true
-                    runCatching { api.createSession(track!!, title.ifBlank { "Session" }, room?.takeIf { it.isNotBlank() }) }
+                    runCatching { api.createSession(track!!, title.ifBlank { "Session" }, room?.takeIf { it.isNotBlank() }, driving) }
                         .onSuccess { nav.navigate("session/${it.getString("id")}") { popUpTo("home") } }
                         .onFailure { err = it.message }
                     busy = false

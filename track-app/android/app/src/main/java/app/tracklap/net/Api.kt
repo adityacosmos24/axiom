@@ -107,12 +107,12 @@ class Api(context: Context) {
     suspend fun login(email: String, password: String) =
         keep(obj("POST", "/api/auth/login", JSONObject().put("email", email).put("password", password)))
 
-    suspend fun register(email: String, password: String, name: String, role: String) =
+    suspend fun register(email: String, password: String, name: String) =
         keep(
             obj(
                 "POST",
                 "/api/auth/register",
-                JSONObject().put("email", email).put("password", password).put("name", name).put("role", role),
+                JSONObject().put("email", email).put("password", password).put("name", name).put("role", "rider"),
             )
         )
 
@@ -137,10 +137,20 @@ class Api(context: Context) {
 
     suspend fun session(id: String) = obj("GET", "/api/sessions/$id")
 
-    suspend fun createSession(trackId: String, title: String, roomId: String? = null) =
-        obj("POST", "/api/sessions", JSONObject().put("trackId", trackId).put("title", title).apply { roomId?.let { put("roomId", it) } })
+    suspend fun createSession(trackId: String, title: String, roomId: String? = null, driving: Boolean = true) =
+        obj(
+            "POST",
+            "/api/sessions",
+            JSONObject().put("trackId", trackId).put("title", title).put("driving", driving).apply { roomId?.let { put("roomId", it) } },
+        )
 
-    suspend fun join(code: String) = obj("POST", "/api/sessions/join", JSONObject().put("code", code))
+    suspend fun join(code: String, watch: Boolean = false) = obj("POST", "/api/sessions/join", JSONObject().put("code", code).put("watch", watch))
+
+    /** Join a session you can already see (one in your room), to drive or to watch. */
+    suspend fun joinById(id: String, watch: Boolean) = obj("POST", "/api/sessions/join", JSONObject().put("id", id).put("watch", watch))
+
+    /** Everyone's latest live timing: rider id -> lap, speed, best, last, delta, along, running and age in ms. */
+    suspend fun liveTiming(id: String) = obj("GET", "/api/sessions/$id/live")
 
     suspend fun addRider(id: String, email: String) = obj("POST", "/api/sessions/$id/riders", JSONObject().put("email", email))
 

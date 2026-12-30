@@ -28,7 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun WelcomeScreen(onRole: (String) -> Unit) {
+fun WelcomeScreen(onStart: () -> Unit, onSignIn: () -> Unit) {
     var step by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         delay(1300)
@@ -57,23 +57,10 @@ fun WelcomeScreen(onRole: (String) -> Unit) {
             Spacer(Modifier.weight(1f))
             AnimatedVisibility(step >= 2, enter = fadeIn(tween(500)) + slideInVertically(tween(500)) { it / 2 }) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    RoleCard(
-                        Icons.Rounded.SportsMotorsports,
-                        "I race",
-                        "Join track sessions, ride with friends, and get every lap and a replay.",
-                    ) {
-                        onRole("rider")
-                    }
-                    RoleCard(Icons.Rounded.Flag, "I run a track", "Start sessions, sign riders in with a QR code, and keep every race.") {
-                        onRole("owner")
-                    }
-                    // recording, live timing and track mapping all work offline: no account needed to try them
-                    val ctx = LocalContext.current
-                    TextButton(
-                        { ctx.startActivity(android.content.Intent(ctx, PracticeActivity::class.java)) },
-                        Modifier.align(Alignment.CenterHorizontally),
-                    ) {
-                        Text("Practise on my own, without an account", color = Ax.Fog)
+                    // one Axiom for everyone: practise, race with friends, watch from the pit wall; an account only adds the racing
+                    PrimaryButton("Get started", Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.ArrowForward) { onStart() }
+                    TextButton(onSignIn, Modifier.align(Alignment.CenterHorizontally)) {
+                        Text("I have an account · Sign in", color = Ax.Fog)
                     }
                 }
             }
@@ -81,36 +68,9 @@ fun WelcomeScreen(onRole: (String) -> Unit) {
     }
 }
 
+/** Sign in or create an account: one kind for everyone, to race with friends, watch them live and keep it all. */
 @Composable
-private fun RoleCard(icon: ImageVector, title: String, body: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Ax.GlassFill)
-            .border(1.dp, Ax.Line, RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
-            .padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Ax.Ember.copy(alpha = .14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, null, tint = Ax.Ember)
-        }
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(2.dp))
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = Ax.Fog)
-        }
-        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = Ax.Fog)
-    }
-}
-
-/** Sign in or create an account for the role chosen on the welcome screen. */
-@Composable
-fun AuthScreen(role: String, onDone: () -> Unit, onBack: () -> Unit) {
+fun AuthScreen(onDone: () -> Unit, onBack: () -> Unit) {
     val api = Api.get(LocalContext.current)
     val scope = rememberCoroutineScope()
     var create by remember { mutableStateOf(false) }
@@ -119,12 +79,12 @@ fun AuthScreen(role: String, onDone: () -> Unit, onBack: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val owner = role == "owner"
+    val owner = false // test logins: riders
     fun go(e: String = email, p: String = password) =
         scope.launch {
             busy = true
             error = null
-            runCatching { if (create) api.register(e.trim(), p, name.trim(), role) else api.login(e.trim(), p) }
+            runCatching { if (create) api.register(e.trim(), p, name.trim()) else api.login(e.trim(), p) }
                 .onSuccess { onDone() }
                 .onFailure { error = it.message }
             busy = false
@@ -134,18 +94,18 @@ fun AuthScreen(role: String, onDone: () -> Unit, onBack: () -> Unit) {
     ) {
         IconButton(onBack, Modifier.offset(x = (-12).dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
         Spacer(Modifier.height(12.dp))
-        Overline(if (owner) "Track owner" else "Rider", Ax.Ember)
+        Overline("Your Axiom account", Ax.Ember)
         Spacer(Modifier.height(8.dp))
         Text(if (create) "Create your account" else "Welcome back", style = MaterialTheme.typography.displaySmall)
         Spacer(Modifier.height(6.dp))
         Text(
-            if (owner) "Run sessions and keep your track's history in one place." else "Your laps, your friends, your replays.",
+            "Race your friends, watch them live from the pit wall, and keep every lap. Practice works without one.",
             color = Ax.Fog,
         )
         Spacer(Modifier.height(28.dp))
         AnimatedVisibility(create) {
             Column {
-                Field(name, { name = it }, if (owner) "Track or business name" else "Your name", icon = Icons.Rounded.Person)
+                Field(name, { name = it }, "Your name (your driver name)", icon = Icons.Rounded.Person)
                 Spacer(Modifier.height(12.dp))
             }
         }

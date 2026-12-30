@@ -133,7 +133,9 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
     fun canSee(s: JsonObject, me: UUID) =
         s.str("hostId") == "$me" ||
             s.str("trackOwner") == "$me" ||
-            db.one("select 1 from session_riders where session_id = ? and user_id = ?", uuid(s.str("id")), me) != null
+            db.one("select 1 from session_riders where session_id = ? and user_id = ?", uuid(s.str("id")), me) != null ||
+            db.one("select 1 from session_watchers where session_id = ? and user_id = ?", uuid(s.str("id")), me) != null ||
+            s.str("roomId")?.let { r -> db.one("select 1 from room_members where room_id = ? and user_id = ?", uuid(r), me) } != null
     fun host(s: JsonObject, me: UUID) {
         if (s.str("hostId") != "$me") forbidden("Only the person who started this session can do that.")
     }
@@ -145,6 +147,7 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
         return buildJsonObject {
             s.forEach { (k, v) -> put(k, v) }
             put("joinUrl", "axiom://join/${s.str("code")}")
+            put("watchers", JsonArray(db.rows("select w.user_id, u.name from session_watchers w join users u on u.id = w.user_id where w.session_id = ? order by w.joined_at", id)))
             put(
                 "riders",
                 JsonArray(
@@ -209,7 +212,7 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                 val b = call.body()
                 val email = b.need("email").lowercase()
                 val pw = b.need("password")
-                val role = b.need("role")
+                val role = b.str("role")?.takeIf { it.isNotBlank() } ?: "rider" // one kind of account now; owner stays for old apps
                 if (role !in setOf("owner", "rider")) bad("role must be owner or rider.")
                 if (pw.length < 8) bad("The password must be at least 8 characters.")
                 if (!email.contains('@')) bad("That is not an email address.")
@@ -350,7 +353,8 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                                 db.one("select 1 from room_members where room_id = ? and user_id = ?", r, call.me())
                                     ?: forbidden("You are not in that room.")
                             }
-                    val kind = if (call.role() == "owner") "track" else "friends"
+                    val driving = b["driving"]?.jsonPrimitive?.booleanOrNull ?: (call.role() != "owner") // or watching from the pit wall
+                    val kind = if (driving) "friends" else "track"
                     val s =
                         db.one(
                             "insert into sessions(kind, host_id, track_id, room_id, code, title) values (?,?,?,?,?,?) returning id",
@@ -362,15 +366,16 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                             b.str("title")?.takeIf { it.isNotBlank() } ?: "Session",
                         )!!
                     val id = uuid(s.str("id"))
-                    if (kind == "friends")
-                        db.exec("insert into session_riders(session_id, user_id) values (?, ?)", id, call.me()) // the host drives too
+                    if (driving) db.exec("insert into session_riders(session_id, user_id) values (?, ?)", id, call.me())
                     call.json(full(id, call.me()), HttpStatusCode.Created)
                 }
                 get("/sessions") {
                     call.json(
                         JsonArray(
                             db.rows(
-                                "select s.id, s.title, s.kind, s.status, s.code, s.created_at, s.ended_at, t.name as track_name, s.track_id, s.host_id = ? as hosting, (select count(*) from session_riders r where r.session_id = s.id) as riders, (select best_lap from session_riders r where r.session_id = s.id and r.user_id = ?) as my_best from sessions s join tracks t on t.id = s.track_id where s.host_id = ? or exists (select 1 from session_riders r where r.session_id = s.id and r.user_id = ?) order by s.created_at desc limit 100",
+                                "select s.id, s.title, s.kind, s.status, s.code, s.created_at, s.ended_at, t.name as track_name, s.track_id, s.host_id = ? as hosting, (select count(*) from session_riders r where r.session_id = s.id) as riders, (select best_lap from session_riders r where r.session_id = s.id and r.user_id = ?) as my_best from sessions s join tracks t on t.id = s.track_id where s.host_id = ? or exists (select 1 from session_riders r where r.session_id = s.id and r.user_id = ?) or exists (select 1 from session_watchers w where w.session_id = s.id and w.user_id = ?) or exists (select 1 from room_members m where m.room_id = s.room_id and m.user_id = ?) order by s.created_at desc limit 100",
+                                call.me(),
+                                call.me(),
                                 call.me(),
                                 call.me(),
                                 call.me(),
@@ -381,14 +386,19 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                 }
                 get("/sessions/{id}") { call.json(full(uuid(call.parameters["id"]), call.me())) }
                 post("/sessions/join") {
-                    val code = call.body().need("code").uppercase().removePrefix("AXIOM://JOIN/").trim()
-                    val s = db.one("select id, status from sessions where code = ?", code) ?: notFound("No session with that code.")
+                    val b = call.body()
+                    val s = when {
+                        b.str("id") != null -> db.one("select id, status, room_id from sessions where id = ?", uuid(b.str("id")))
+                            ?.also { if (!canSee(session(uuid(it.str("id"))), call.me())) forbidden() }
+                        else -> db.one("select id, status, room_id from sessions where code = ?", b.need("code").uppercase().removePrefix("AXIOM://JOIN/").trim())
+                    } ?: notFound("No session with that code.")
                     if (s.str("status") == "finished") bad("That session has ended.")
-                    db.exec(
-                        "insert into session_riders(session_id, user_id) values (?, ?) on conflict do nothing",
-                        uuid(s.str("id")),
-                        call.me(),
-                    )
+                    val watch = b["watch"]?.jsonPrimitive?.booleanOrNull == true // the pit wall: sees everyone live, drives no laps
+                    if (watch) db.exec("insert into session_watchers(session_id, user_id) values (?, ?) on conflict do nothing", uuid(s.str("id")), call.me())
+                    else {
+                        db.exec("insert into session_riders(session_id, user_id) values (?, ?) on conflict do nothing", uuid(s.str("id")), call.me())
+                        db.exec("delete from session_watchers where session_id = ? and user_id = ?", uuid(s.str("id")), call.me())
+                    }
                     call.json(full(uuid(s.str("id")), call.me()))
                 }
                 post("/sessions/{id}/riders") { // the host adds someone by email
@@ -444,7 +454,17 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                 get("/sessions/{id}/live") {
                     val id = uuid(call.parameters["id"])
                     if (!canSee(session(id), call.me())) forbidden()
-                    call.json(JsonObject(live[id].orEmpty().mapKeys { it.key.toString() }))
+                    val now = Instant.now()
+                    call.json(
+                        JsonObject(
+                            live[id].orEmpty().entries.associate { (k, v) ->
+                                k.toString() to buildJsonObject {
+                                    v.forEach { (a, b) -> put(a, b) }
+                                    put("age", java.time.Duration.between(Instant.parse(v.str("at")), now).toMillis())
+                                }
+                            }
+                        )
+                    )
                 }
                 put("/sessions/{id}/recording") {
                     val id = uuid(call.parameters["id"])

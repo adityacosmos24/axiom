@@ -221,7 +221,6 @@ private fun PracticeApp(close: () -> Unit) {
                 onBoard = { nav.navigate("board") },
                 onAccounts = {
                     ctx.startActivity(Intent(ctx, app.tracklap.MainActivity::class.java).putExtra(app.tracklap.MainActivity.ACCOUNTS, true))
-                    close()
                 },
             )
         }
@@ -336,8 +335,14 @@ private fun PracticeHome(onOpen: (File, File) -> Unit, onLive: () -> Unit, onBoa
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
+                        val signedIn = app.tracklap.net.Api.get(ctx).signedIn
                         Text("Race with friends", style = MaterialTheme.typography.titleLarge)
-                        Text("Start a race and show its QR code, or scan a friend's. Live timing for everyone.", color = Ax.Fog, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (signedIn) "Rooms, races by QR code, and the live pit wall: every lap clock, speed and gap as it happens."
+                            else "Sign in to start or join races and watch your friends live from the pit wall.",
+                            color = Ax.Fog,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                     Icon(Icons.Rounded.ChevronRight, null, tint = Ax.Fog)
                 }

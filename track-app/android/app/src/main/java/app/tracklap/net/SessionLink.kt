@@ -37,7 +37,7 @@ object SessionLink {
     }
 
     /** Called by the live timer when something changes. */
-    fun live(c: Context, v: Live?, speed: Float) {
+    fun live(c: Context, v: Live?, speed: Float, along: Double? = null, t: Double? = null) {
         val s = current(c) ?: return
         val now = System.currentTimeMillis()
         if (v == null || now - sent < 1000) return
@@ -50,6 +50,9 @@ object SessionLink {
                 .put("last", v.laps.lastOrNull()?.time ?: JSONObject.NULL)
                 .put("delta", v.delta ?: JSONObject.NULL)
                 .put("laps", JSONArray(v.laps.map { it.time }))
+                .put("along", along ?: JSONObject.NULL) // 0 at the finish line, round to 1
+                .put("running", if (t != null && v.start != null) t - v.start else JSONObject.NULL) // this lap so far, seconds
+                .put("track", v.track)
         scope.launch { runCatching { Api.get(c).live(s, j) }.onFailure { Log.w("SessionLink", "live: ${it.message}") } }
     }
 
