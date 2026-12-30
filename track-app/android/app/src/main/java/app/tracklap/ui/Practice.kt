@@ -400,7 +400,7 @@ private fun RecorderCard(s: Status, record: (String) -> Unit, ctx: Context) {
     val state = if (!s.on) 0 else if (s.recording) 2 else 1
     val pulse by rememberInfiniteTransition(label = "p").animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "r")
     val colour by animateColorAsState(listOf(Ax.Ember, Ax.Amber, Ax.Rose)[state], tween(500), label = "c")
-    Panel(Modifier.fillMaxWidth().glow(colour, if (state == 0) .14f else .26f), padding = 20.dp) {
+    Panel(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).glow(colour, if (state == 0) .14f else .26f), padding = 20.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(92.dp).drawBehind {

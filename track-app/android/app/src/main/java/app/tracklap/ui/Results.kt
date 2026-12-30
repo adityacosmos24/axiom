@@ -109,7 +109,7 @@ private fun Results(rec: File, m: TrackMap, q: LapReport, onBoard: () -> Unit) {
     ) {
         // the headline
         Appear(0) {
-            Panel(Modifier.fillMaxWidth().glow(Ax.Ember, .28f), padding = 20.dp) {
+            Panel(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).glow(Ax.Ember, .28f), padding = 20.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Overline(m.name, modifier = Modifier.weight(1f))
                     if (Board.isDemo(rec)) {

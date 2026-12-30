@@ -39,13 +39,16 @@ object Bundled {
         demosDone = true
         runCatching {
             val prefs = c.getSharedPreferences("bundled-demos", Context.MODE_PRIVATE)
-            for (name in c.assets.list("demo").orEmpty().filter { it.endsWith(".trk.gz") }) {
-                if (prefs.getBoolean(name, false)) continue
+            // the build may unzip NAME.trk.gz into NAME.trk, so take either
+            for (name in c.assets.list("demo").orEmpty().filter { it.endsWith(".trk.gz") || it.endsWith(".trk") }) {
+                val trk = name.removeSuffix(".gz")
+                if (prefs.getBoolean(trk, false)) continue
                 sessions.mkdirs()
-                val out = File(sessions, name.removeSuffix(".gz"))
-                val tmp = File(sessions, "$name.tmp")
-                java.util.zip.GZIPInputStream(c.assets.open("demo/$name")).use { i -> tmp.outputStream().use { i.copyTo(it) } }
-                if (tmp.renameTo(out)) prefs.edit().putBoolean(name, true).apply() else tmp.delete()
+                val out = File(sessions, trk)
+                val tmp = File(sessions, "$trk.tmp")
+                val raw = c.assets.open("demo/$name")
+                (if (name.endsWith(".gz")) java.util.zip.GZIPInputStream(raw) else raw).use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                if (tmp.renameTo(out)) prefs.edit().putBoolean(trk, true).apply() else tmp.delete()
             }
         }
     }

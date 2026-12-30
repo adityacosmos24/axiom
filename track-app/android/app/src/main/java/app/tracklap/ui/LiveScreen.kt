@@ -62,7 +62,7 @@ fun LiveScreen(onBack: () -> Unit) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Panel(Modifier.fillMaxWidth().glow(if ((l?.delta ?: 0.0) < 0) Ax.Mint else Ax.Ember, if (start != null) .3f else .12f), padding = 22.dp) {
+            Panel(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).glow(if ((l?.delta ?: 0.0) < 0) Ax.Mint else Ax.Ember, if (start != null) .3f else .12f), padding = 22.dp) {
                 Overline(if (start == null) "Waiting" else "Lap ${(l.laps.size) + 1}", if (start == null) Ax.Fog else Ax.Ember)
                 Text(
                     if (start != null) app.tracklap.lapTime(now - start).dropLast(1) else "0:00.0",
