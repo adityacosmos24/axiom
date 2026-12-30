@@ -91,7 +91,7 @@ private sealed interface Page {
 }
 
 @Composable
-private fun BoardApp(share: String?, close: () -> Unit) {
+fun BoardApp(share: String?, close: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var me by remember { mutableStateOf(Board.me(ctx)) }
@@ -226,7 +226,13 @@ private fun MainPage(
                     Avatar(me.name, colour(me), 48.dp)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(me.name, style = MaterialTheme.typography.titleLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(me.name, style = MaterialTheme.typography.titleLarge)
+                            if (me.badge.isNotEmpty()) {
+                                Spacer(Modifier.width(8.dp))
+                                Badge(me.badge)
+                            }
+                        }
                         Text(if (me.kart.isBlank()) "Driver profile" else "Kart ${me.kart}", color = Ax.Fog, style = MaterialTheme.typography.bodyMedium)
                     }
                     Icon(Icons.Rounded.Edit, "Edit profile", tint = Ax.Fog)
@@ -302,7 +308,13 @@ private fun Standing(place: Int, d: Board.Driver, me: String, best: Double, gap:
         Avatar(d.name, colour(d), 34.dp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(who(d, me) + if (d.kart.isNotBlank()) "  ·  #${d.kart}" else "", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(who(d, me) + if (d.kart.isNotBlank()) "  ·  #${d.kart}" else "", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (d.badge.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Badge(d.badge)
+                }
+            }
             Text(sub, color = Ax.Fog, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(horizontalAlignment = Alignment.End) {

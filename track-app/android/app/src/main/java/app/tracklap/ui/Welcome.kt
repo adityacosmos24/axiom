@@ -70,7 +70,7 @@ fun WelcomeScreen(onRole: (String) -> Unit) {
                     // recording, live timing and track mapping all work offline: no account needed to try them
                     val ctx = LocalContext.current
                     TextButton(
-                        { ctx.startActivity(android.content.Intent(ctx, app.tracklap.ToolsActivity::class.java)) },
+                        { ctx.startActivity(android.content.Intent(ctx, PracticeActivity::class.java)) },
                         Modifier.align(Alignment.CenterHorizontally),
                     ) {
                         Text("Practise on my own, without an account", color = Ax.Fog)

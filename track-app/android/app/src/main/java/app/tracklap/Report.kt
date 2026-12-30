@@ -1,13 +1,8 @@
 package app.tracklap
 
-import android.content.Intent
-
-import android.os.Bundle
 import android.util.JsonReader
 import android.util.JsonToken
-import android.widget.LinearLayout
 import java.io.File
-import java.util.Locale
 
 /** The parts of the engine's report this screen needs. Read as a stream: an hour's report is several megabytes. */
 class LapReport(
@@ -20,7 +15,36 @@ class LapReport(
     val ideal: Ideal? = null,
     /** kerb strikes per turn */
     val kerbs: Map<Int, Int> = emptyMap(),
+    /** the engine's trace, by name: t, x, y, speed (m/s), distance (m), forward_accel and side_accel (m/s²), throttle_est, brake_est */
+    val trace: Map<String, FloatArray> = emptyMap(),
+    val corners: List<Corner> = emptyList(),
+    val drives: List<Drive> = emptyList(),
+    /** the ideal line's slowest speed in each turn, km/h */
+    val idealMin: Map<Int, Double> = emptyMap(),
 ) {
+    data class Corner(val number: Int, val side: String, val call: String, val start: Double, val length: Double)
+
+    /** How one turn was driven on one lap. Distances are metres from the turn's start; negative is before it. */
+    data class Drive(
+        val lap: Int,
+        val corner: Int,
+        val entry: Double,
+        val min: Double,
+        val exit: Double,
+        val brakeAt: Double?,
+        val brakeG: Double,
+        val lateralG: Double,
+        val coast: Double,
+        val lost: Double,
+    )
+
+    /** Indices of the trace samples inside lap [l]. */
+    fun range(l: Lap): IntRange {
+        val a = t.indexOfFirst { it >= l.start }.coerceAtLeast(0)
+        val b = t.indexOfLast { it <= l.start + l.time }.coerceAtLeast(a)
+        return a..b
+    }
+
     data class Lap(val number: Int, val start: Double, val time: Double, val sectors: List<Double>, val best: Boolean, val off: Boolean)
 
     data class Tip(val lap: Int, val corner: Int, val loss: Double, val why: String)
@@ -34,6 +58,8 @@ class LapReport(
     }
 
     companion object {
+        private val TRACE = setOf("t", "x", "y", "speed", "distance", "forward_accel", "side_accel", "throttle_est", "brake_est")
+
         fun read(f: File): LapReport =
             JsonReader(f.bufferedReader()).use { r ->
                 val laps = ArrayList<Lap>()
@@ -42,6 +68,9 @@ class LapReport(
                 var good = false
                 var ideal: Ideal? = null
                 val kerbs = HashMap<Int, Int>()
+                val corners = ArrayList<Corner>()
+                val drives = ArrayList<Drive>()
+                val idealMin = HashMap<Int, Double>()
                 r.each { k ->
                     when (k) {
                         "laps" ->
@@ -84,7 +113,7 @@ class LapReport(
                             }
                         "trace" ->
                             r.each { q ->
-                                if (q == "t" || q == "x" || q == "y") {
+                                if (q in TRACE) {
                                     var v = FloatArray(4096)
                                     var n = 0
                                     r.list {
@@ -109,19 +138,59 @@ class LapReport(
                                             r.list {
                                                 var c = 0
                                                 var g = 0.0
+                                                var m: Double? = null
                                                 r.each { z ->
                                                     when (z) {
                                                         "corner" -> c = r.nextInt()
                                                         "gain" -> g = r.nextDouble()
+                                                        "ideal_min_kmh" -> if (r.peek() == JsonToken.NUMBER) m = r.nextDouble() else r.skipValue()
                                                         else -> r.skipValue()
                                                     }
                                                 }
+                                                m?.let { idealMin[c] = it }
                                                 turns += c to g
                                             }
                                         else -> r.skipValue()
                                     }
                                 }
                                 ideal = Ideal(time, gain, turns.filter { it.second >= 0.05 }.sortedByDescending { it.second })
+                            }
+                        "corners" ->
+                            r.list {
+                                var n = 0
+                                var side = ""
+                                var call = ""
+                                var st = 0.0
+                                var len = 0.0
+                                r.each { q ->
+                                    when (q) {
+                                        "number" -> n = r.nextInt()
+                                        "side" -> side = r.nextString()
+                                        "call" -> call = r.nextString()
+                                        "start" -> st = r.nextDouble()
+                                        "length" -> len = r.nextDouble()
+                                        else -> r.skipValue()
+                                    }
+                                }
+                                corners += Corner(n, side, call, st, len)
+                            }
+                        "corner_drives" ->
+                            r.list {
+                                val v = HashMap<String, Double>()
+                                r.each { q -> if (r.peek() == JsonToken.NUMBER) v[q] = r.nextDouble() else r.skipValue() }
+                                drives +=
+                                    Drive(
+                                        v["lap"]?.toInt() ?: 0,
+                                        v["corner"]?.toInt() ?: 0,
+                                        v["entry_kmh"] ?: 0.0,
+                                        v["min_kmh"] ?: 0.0,
+                                        v["exit_kmh"] ?: 0.0,
+                                        v["brake_at"],
+                                        v["brake_peak_g"] ?: 0.0,
+                                        v["lateral_peak_g"] ?: 0.0,
+                                        v["coast_s"] ?: 0.0,
+                                        v["lost"] ?: 0.0,
+                                    )
                             }
                         "kerbs" ->
                             r.list {
@@ -132,7 +201,7 @@ class LapReport(
                         else -> r.skipValue()
                     }
                 }
-                LapReport(laps, tips, a.getValue("t"), a.getValue("x"), a.getValue("y"), good, ideal, kerbs)
+                LapReport(laps, tips, a.getValue("t"), a.getValue("x"), a.getValue("y"), good, ideal, kerbs, a, corners, drives, idealMin)
             }
 
         private inline fun JsonReader.each(f: (String) -> Unit) {
@@ -149,102 +218,3 @@ class LapReport(
     }
 }
 
-/** Lap times for one recording on one track. */
-class LapsActivity : Screen() {
-    override fun onCreate(b: Bundle?) {
-        super.onCreate(b)
-        val rec = File(RecorderService.sessions(this), File(intent.getStringExtra("recording")!!).name)
-        val track = File(RecorderService.tracks(this), File(intent.getStringExtra("track")!!).name)
-        page(text(26f, words = "Working out your laps…"), text(16f, GREY, "This takes a few seconds."))
-        later({
-            val out = File(rec.path + ".laps.json")
-            val used = File(rec.path + ".laps.track") // keep the result, unless another or a newer map is chosen
-            val key = track.name + track.lastModified()
-            if (!out.exists() || !used.exists() || used.readText() != key) {
-                Engine.report(rec, track, out)
-                used.writeText(key)
-            }
-            val m = TrackMap(track)
-            val q = LapReport.read(out)
-            runCatching { Board.own(this, rec, m.name, q) } // your laps go on your leaderboard
-            m to q
-        }) { r ->
-            r.onSuccess { (m, q) -> show(m, q, rec) }
-                .onFailure {
-                    page(
-                        text(26f, words = "No lap times"),
-                        text(16f, GREY, (it.message ?: "The recording could not be read.").replaceFirstChar { c -> c.uppercase() }),
-                    )
-                }
-        }
-    }
-
-    private fun show(m: TrackMap, q: LapReport, rec: File) {
-        val best = q.laps.firstOrNull { it.best }
-        if (best == null) {
-            page(
-                text(26f, words = m.name),
-                MapView(this, m),
-                text(16f, GREY, "No full laps in this recording. A lap counts from one crossing of the finish line to the next."),
-            )
-            return
-        }
-        val (x, y) = q.line(best)
-        val list = column()
-        for (l in q.laps) {
-            val color = if (l.best) AMBER else android.graphics.Color.WHITE
-            list.addView(
-                LinearLayout(this).apply {
-                    setPadding(0, dp(6), 0, 0)
-                    addView(text(18f, color, "Lap ${l.number}"), LinearLayout.LayoutParams(dp(84), -2))
-                    addView(text(18f, color, lapTime(l.time)), LinearLayout.LayoutParams(dp(104), -2))
-                    addView(text(15f, GREY, if (l.best) "Best" else "+%.2f".format(Locale.US, l.time - best.time)))
-                }
-            )
-            list.addView(
-                text(
-                    14f,
-                    GREY,
-                    "Sectors " + l.sectors.joinToString("  ") { "%.2f".format(Locale.US, it) } + if (l.off) "\nPossibly off track" else "",
-                )
-            )
-        }
-        val tips =
-            q.tips.take(5).joinToString("\n") {
-                "Lap ${it.lap}, turn ${it.corner}: ${"%.2f".format(Locale.US, it.loss)} s lost. ${it.why.replaceFirstChar { c -> c.uppercase() }}."
-            }
-        page(
-            text(26f, words = m.name),
-            text(16f, GREY, "Best lap ${lapTime(best.time)}. Its line is shown on the map."),
-            card(MapView(this, m, x, y)),
-            card(text(20f, words = "Laps"), list),
-            *(if (tips.isEmpty()) emptyArray() else arrayOf(card(text(20f, words = "Where time was lost"), text(15f, GREY, tips)))),
-            *(q.ideal?.takeIf { it.gain >= 0.05 }?.let { i ->
-                arrayOf(card(
-                    text(20f, words = "The ideal line"),
-                    text(
-                        15f,
-                        GREY,
-                        "About %.1f s a lap: a %s lap is possible.".format(Locale.US, i.gain, lapTime(i.time)) +
-                            i.turns.take(3).joinToString("") { (c, g) -> "\nTurn $c: %.2f s".format(Locale.US, g) },
-                    ),
-                ))
-            } ?: emptyArray()),
-            *(if (q.kerbs.isEmpty()) emptyArray()
-            else
-                arrayOf(card(
-                    text(20f, words = "Kerb hits"),
-                    text(15f, GREY, q.kerbs.entries.sortedByDescending { it.value }.take(5).joinToString("   ") { "Turn ${it.key} ×${it.value}" }),
-                ))),
-            button(if (Board.me(this) == null) "Compare with friends: make your driver profile" else "Leaderboard and share with friends", primary = true) {
-                startActivity(Intent(this, app.tracklap.ui.BoardActivity::class.java).putExtra(app.tracklap.ui.BoardActivity.SHARE, rec.nameWithoutExtension))
-            },
-            text(
-                13f,
-                GREY,
-                "\nCalculated from phone sensors, not an official timing system." +
-                    if (q.converged) "" else " The result for this recording is less certain than usual.",
-            ),
-        )
-    }
-}

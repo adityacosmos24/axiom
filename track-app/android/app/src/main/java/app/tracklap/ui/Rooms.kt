@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import app.tracklap.Announcer
-import app.tracklap.ToolsActivity
 import app.tracklap.net.Api
 import app.tracklap.net.num
 import app.tracklap.net.objects
@@ -273,7 +272,7 @@ fun SettingsScreen(nav: NavHostController, onSignOut: () -> Unit) {
                 }
         }
         SectionTitle("Practice")
-        Panel(Modifier.padding(horizontal = 20.dp), onClick = { ctx.startActivity(Intent(ctx, ToolsActivity::class.java)) }) {
+        Panel(Modifier.padding(horizontal = 20.dp), onClick = { ctx.startActivity(Intent(ctx, PracticeActivity::class.java)) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Build, null, tint = Ax.Ember)
                 Spacer(Modifier.width(12.dp))

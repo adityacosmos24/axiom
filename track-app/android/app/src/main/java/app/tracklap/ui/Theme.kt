@@ -353,6 +353,7 @@ fun Aurora(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Un
             blob(Ax.Violet, .22f, w * (.05f + .2f * drift), h * (.45f - .08f * drift), w * .9f)
             blob(Ax.Sky, .16f, w * (.8f - .1f * drift), h * (.95f - .05f * drift), w * .95f)
         },
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalContentColor provides Ax.Mist, content = { content() })
+    }
 }

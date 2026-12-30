@@ -17,8 +17,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(b)
+        // someone who practises without an account goes straight to practice, unless they came back for accounts
+        if (intent?.dataString == null && !intent.getBooleanExtra(ACCOUNTS, false) && !app.tracklap.net.Api.get(this).signedIn &&
+            getSharedPreferences("app", MODE_PRIVATE).getBoolean("practice", false)) {
+            startActivity(Intent(this, app.tracklap.ui.PracticeActivity::class.java))
+            finish()
+            return
+        }
         link.value = intent?.dataString
         setContent { AxiomTheme { AxiomApp(link.value) { link.value = null } } }
+    }
+
+    companion object {
+        const val ACCOUNTS = "accounts"
     }
 
     override fun onNewIntent(i: Intent) {

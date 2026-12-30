@@ -78,7 +78,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         var status = Status()
             internal set
 
-        fun sessions(c: Context) = File(c.filesDir, "sessions")
+        fun sessions(c: Context) = File(c.filesDir, "sessions").also { Bundled.demos(c.applicationContext ?: c, it) }
 
         fun surveys(c: Context) = File(c.filesDir, "surveys")
 
@@ -343,7 +343,12 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
     }
 
     private fun note(recording: Boolean): Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, if (app.tracklap.net.Api.get(this).signedIn) MainActivity::class.java else app.tracklap.ui.PracticeActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE,
+            )
         val stop =
             PendingIntent.getService(this, 1, Intent(this, RecorderService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)

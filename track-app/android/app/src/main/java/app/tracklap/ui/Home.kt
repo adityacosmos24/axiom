@@ -28,7 +28,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
-import app.tracklap.ToolsActivity
 import app.tracklap.net.Api
 import app.tracklap.net.num
 import app.tracklap.net.objects
@@ -185,7 +184,7 @@ private fun RiderToday(nav: NavHostController) {
                     nav.navigate("new-session?room=")
                 }
                 Tile(Icons.Rounded.DirectionsRun, "Practice solo", "Record, time laps, map a track", Modifier.weight(1f).fillMaxHeight()) {
-                    ctx.startActivity(Intent(ctx, ToolsActivity::class.java))
+                    ctx.startActivity(Intent(ctx, PracticeActivity::class.java))
                 }
             }
         }

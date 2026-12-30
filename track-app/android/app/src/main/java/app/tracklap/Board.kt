@@ -16,7 +16,13 @@ import org.json.JSONObject
  * scanning or importing the same thing twice changes nothing.
  */
 object Board {
-    data class Driver(val id: String, val name: String, val kart: String = "", val colour: Int = 0)
+    data class Driver(val id: String, val name: String, val kart: String = "", val colour: Int = 0, /** shown beside the name, like Admin */ val badge: String = "")
+
+    /** The app's own driver: the demo runs that come with the app are his, and a profile named kqubit is him. */
+    val ADMIN = Driver("kqubit", "kqubit", "", 1, "Admin")
+
+    /** Recordings that come with the app, to show new drivers what their results will look like. */
+    fun isDemo(recording: File) = recording.nameWithoutExtension.endsWith("_demo-kqubit")
 
     data class Lap(val time: Double, val sectors: List<Double>, val off: Boolean = false)
 
@@ -58,7 +64,7 @@ object Board {
 
     fun toJson(r: Result): JSONObject =
         JSONObject()
-            .put("d", JSONObject().put("i", r.driver.id).put("n", r.driver.name).put("k", r.driver.kart).put("c", r.driver.colour))
+            .put("d", JSONObject().put("i", r.driver.id).put("n", r.driver.name).put("k", r.driver.kart).put("c", r.driver.colour).apply { if (r.driver.badge.isNotEmpty()) put("b", r.driver.badge) })
             .put("s", r.session)
             .put("t", r.track)
             .put("y", r.day)
@@ -75,7 +81,7 @@ object Board {
         val d = j.getJSONObject("d")
         val laps = j.getJSONArray("l")
         return Result(
-            Driver(d.getString("i"), d.getString("n"), d.optString("k"), d.optInt("c")),
+            Driver(d.getString("i"), d.getString("n"), d.optString("k"), d.optInt("c"), d.optString("b")),
             j.getString("s"),
             j.getString("t"),
             j.getString("y"),
@@ -198,23 +204,30 @@ object Board {
     fun me(c: Context): Driver? {
         val p = prefs(c)
         val name = p.getString("name", null) ?: return null
-        return Driver(p.getString("id", null)!!, name, p.getString("kart", "")!!, p.getInt("colour", 0))
+        val id = p.getString("id", null)!!
+        val kart = p.getString("kart", "")!!
+        val colour = p.getInt("colour", 0)
+        if (name.equals(ADMIN.name, true) && id != ADMIN.id) return setMe(c, name, kart, colour) // made before the admin existed
+        return Driver(id, name, kart, colour, if (id == ADMIN.id) ADMIN.badge else "")
     }
 
+    @Synchronized
     fun setMe(c: Context, name: String, kart: String, colour: Int): Driver {
         val p = prefs(c)
-        val id = p.getString("id", null) ?: UUID.randomUUID().toString().take(12)
+        val old = p.getString("id", null)
+        val id = if (name.trim().equals(ADMIN.name, true)) ADMIN.id else if (old == null || old == ADMIN.id) UUID.randomUUID().toString().take(12) else old
         p.edit().putString("id", id).putString("name", name.trim()).putString("kart", kart.trim()).putInt("colour", colour).apply()
-        val me = Driver(id, name.trim(), kart.trim(), colour)
-        // your own results carry your newest name
+        val me = Driver(id, name.trim(), kart.trim(), colour, if (id == ADMIN.id) ADMIN.badge else "")
+        // your own results carry your newest name, and follow you if your id changed
         val all = load(c)
-        if (all.any { it.driver.id == id }) save(c, all.map { if (it.driver.id == id) it.copy(driver = me) else it })
+        if (all.any { it.driver.id == id || it.driver.id == old })
+            save(c, all.map { if (it.driver.id == id || it.driver.id == old) it.copy(driver = me) else it }.let { merge(emptyList(), it) })
         return me
     }
 
     /** Your result for one recording, from the engine's report; also put on your board. Null without a profile or full laps. */
     fun own(c: Context, recording: File, track: String, q: LapReport): Result? {
-        val me = me(c) ?: return null
+        val me = if (isDemo(recording)) me(c)?.takeIf { it.id == ADMIN.id } ?: ADMIN else me(c) ?: return null
         if (q.laps.isEmpty()) return null
         val r =
             Result(
