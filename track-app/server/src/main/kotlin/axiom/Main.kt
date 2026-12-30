@@ -199,7 +199,7 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                 }
         }
 
-    if (c.seed) Seed(db, engine, weather, c, ::process).run()
+    Seed(db, engine, weather, c, ::process).let { if (c.seed) it.run() else it.tracks() } // the surveyed tracks always; test accounts only when seeding
 
     routing {
         get("/") { call.respondText("Axiom server") }
