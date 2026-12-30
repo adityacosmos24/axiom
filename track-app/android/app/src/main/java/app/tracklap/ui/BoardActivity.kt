@@ -129,9 +129,23 @@ fun BoardApp(share: String?, close: () -> Unit) {
     when (val p = page) {
         Page.Profile ->
             ProfilePage(me, onBack = back) { name, kart, colour ->
-                me = Board.setMe(ctx, name, kart, colour)
-                all = Board.load(ctx)
-                page = if (share != null) Page.Qr(share) else Page.Main
+                val api = app.tracklap.net.Api.get(ctx)
+                if (api.signedIn)
+                    scope.launch {
+                        // signed in: the profile lives on the server, and this phone follows it
+                        runCatching { api.updateMe(name.trim(), kart.trim(), colour) }
+                            .onSuccess {
+                                me = Board.me(ctx)
+                                all = Board.load(ctx)
+                                page = if (share != null) Page.Qr(share) else Page.Main
+                            }
+                            .onFailure { toast(it.message ?: "Could not save your profile. Check the connection.") }
+                    }
+                else {
+                    me = Board.setMe(ctx, name, kart, colour)
+                    all = Board.load(ctx)
+                    page = if (share != null) Page.Qr(share) else Page.Main
+                }
             }
         Page.Scan ->
             ScanScreen(
@@ -363,7 +377,7 @@ private fun ProfilePage(me: Board.Driver?, onBack: () -> Unit, onSave: (String, 
     var c by remember { mutableIntStateOf(me?.colour ?: 0) }
     Frame(if (me == null) "Your driver profile" else "Edit profile", onBack) {
         Text(
-            "This is how you appear on your friends' leaderboards. It stays on this phone and goes only into the QR codes you show.",
+            "This is how you appear on your friends' leaderboards. Signed in, it is saved to your Axiom account; otherwise it stays on this phone.",
             color = Ax.Fog,
         )
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {

@@ -55,7 +55,7 @@ class Seed(
         val owner =
             UUID.fromString(
                 (db.one("select id from users where email = ?", a.email)
-                        ?: db.one("insert into users(email, name, role, pass_hash) values (?,?,?,?) returning id", a.email, a.name, a.role, Passwords.hash(a.password)))!!
+                        ?: db.one("insert into users(email, name, role, pass_hash) values (?,?,?,?) returning id", a.email, a.name, a.role, Passwords.hash(ownerPassword(a))))!!
                     .str("id")
             )
         val map = Json.parseToJsonElement(f.readText()).jsonObject
@@ -73,6 +73,15 @@ class Seed(
             "video survey",
             map,
         )
+    }
+
+    /** In production the track's owner account exists only to own the map: its password is random and never shown, so nobody signs in as it. */
+    private fun ownerPassword(a: Account) =
+        if (c.production) java.util.Base64.getEncoder().encodeToString(ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }) else a.password
+
+    /** Only the surveyed tracks, no test accounts or sample sessions: what a production server gets. */
+    fun tracks() {
+        runCatching { files() }.onSuccess { surveyed(it) }.onFailure { System.err.println("Seed files not found; no tracks added.") }
     }
 
     fun run() {

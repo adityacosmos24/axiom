@@ -120,8 +120,9 @@ class LiveSession(private val context: Context, private val handler: Handler, pr
         val now = timer!!
         val (x, y) = now.track.local(l.latitude, l.longitude)
         val events = now.fix(t, x, y, vx, vy)
-        now.position(t)?.let { (raw, _) -> codriver?.learn(onTrack(now, raw), now.speed, now.track.length) }
-        app.tracklap.net.SessionLink.live(context, view(), l.speed) // for the pit wall, when in a session; at most once a second
+        val along = now.position(t)?.let { (raw, _) -> onTrack(now, raw).also { codriver?.learn(it, now.speed, now.track.length) } }
+        // for the pit wall, when in a session; at most once a second
+        app.tracklap.net.SessionLink.live(context, view(), l.speed, along?.let { it / now.track.length }, t)
         if (events.isEmpty()) return
         for (e in events) when (e) {
             is LiveTimer.Started -> say("Timing started")

@@ -17,8 +17,21 @@ import app.tracklap.net.Api
 import java.io.File
 import kotlinx.coroutines.launch
 
+/** Opens the racing screens (rooms, races, the pit wall), after signing in if needed. */
+const val RACE = "axiom://race"
+
+/** The one home: practice, with racing a tap away. Remembers that the welcome has been seen. */
+fun openHome(ctx: android.content.Context) {
+    ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE).edit().putBoolean("practice", true).apply()
+    ctx.startActivity(
+        android.content.Intent(ctx, PracticeActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    )
+    (ctx as? android.app.Activity)?.finish()
+}
+
 @Composable
-fun AxiomApp(link: String?, onLinkUsed: () -> Unit) {
+fun AxiomApp(link: String?, accounts: Boolean, onLinkUsed: () -> Unit) {
     val ctx = LocalContext.current
     val api = Api.get(ctx)
     val nav = rememberNavController()
@@ -29,7 +42,12 @@ fun AxiomApp(link: String?, onLinkUsed: () -> Unit) {
     fun home() = nav.navigate("home") { popUpTo(0) }
     // a join link: join, then open the session
     LaunchedEffect(link, api.signedIn) {
-        if (link != null && api.signedIn) {
+        // from home: Race with friends, once signed in, is the racing screens
+        if (link == RACE) {
+            if (api.signedIn) onLinkUsed()
+            return@LaunchedEffect
+        }
+        if (link != null && link != RACE && api.signedIn) {
             val code = link.substringAfterLast('/')
             onLinkUsed()
             runCatching { api.join(code) }
@@ -41,20 +59,29 @@ fun AxiomApp(link: String?, onLinkUsed: () -> Unit) {
     Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snack) }) { _ ->
         NavHost(
             nav,
-            if (api.signedIn) "home" else "welcome",
+            when {
+                api.signedIn -> "home"
+                accounts || link != null -> "auth" // came from home to race, or with a join link
+                else -> "welcome"
+            },
             Modifier.fillMaxSize(),
             enterTransition = { enter },
             exitTransition = { exit },
             popEnterTransition = { fadeIn(tween(260)) },
             popExitTransition = { fadeOut(tween(200)) + slideOutHorizontally(tween(300)) { it / 10 } },
         ) {
-            composable("welcome") { WelcomeScreen { nav.navigate("auth/$it") } }
-            composable("auth/{role}") { b -> AuthScreen(b.arguments!!.getString("role")!!, ::home) { nav.popBackStack() } }
-            composable("home") { if (api.me?.owner == true) OwnerHome(nav) else RiderHome(nav) }
-            composable("scan") {
+            composable("welcome") { WelcomeScreen({ openHome(ctx) }) { nav.navigate("auth") } }
+            composable("auth") {
+                AuthScreen({ if (accounts || link != null) home() else openHome(ctx) }) {
+                    if (!nav.popBackStack()) openHome(ctx)
+                }
+            }
+            composable("home") { RaceHome(nav) }
+            composable("scan?watch={watch}") { b ->
+                val watch = b.arguments?.getString("watch") == "true"
                 ScanScreen({ code ->
                     scope.launch {
-                        runCatching { api.join(code) }
+                        runCatching { api.join(code, watch) }
                             .onSuccess { nav.navigate("session/${it.getString("id")}") { popUpTo("home") } }
                             .onFailure {
                                 nav.popBackStack()
@@ -76,7 +103,7 @@ fun AxiomApp(link: String?, onLinkUsed: () -> Unit) {
             composable("settings") {
                 SettingsScreen(nav) {
                     api.signOut()
-                    nav.navigate("welcome") { popUpTo(0) }
+                    openHome(ctx)
                 }
             }
         }

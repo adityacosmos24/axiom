@@ -193,7 +193,7 @@ fun SettingsScreen(nav: NavHostController, onSignOut: () -> Unit) {
             Spacer(Modifier.width(16.dp))
             Column {
                 Text(me?.name ?: "", style = MaterialTheme.typography.headlineMedium)
-                Text("${me?.email} · ${if (me?.owner == true) "Track owner" else "Rider"}", color = Ax.Fog)
+                Text("${me?.email}", color = Ax.Fog)
             }
         }
         SectionTitle("In your ear")

@@ -15,7 +15,7 @@ import org.json.JSONObject
 class ApiException(val code: Int, message: String) : Exception(message)
 
 /** The signed-in person, as the server describes them. */
-data class Me(val id: String, val email: String, val name: String, val role: String) {
+data class Me(val id: String, val email: String, val name: String, val role: String, val kart: String = "", val colour: Int = 0) {
     val owner
         get() = role == "owner"
 }
@@ -37,7 +37,15 @@ class Api(context: Context) {
     val signedIn
         get() = token != null && me != null
 
-    private fun parseMe(j: JSONObject) = Me(j.getString("id"), j.getString("email"), j.getString("name"), j.getString("role"))
+    private fun parseMe(j: JSONObject) =
+        Me(j.getString("id"), j.getString("email"), j.getString("name"), j.getString("role"), j.optString("kart"), j.optInt("colour"))
+
+    /** Saves the driver profile on the server, so it is the same on every phone you sign in on. */
+    suspend fun updateMe(name: String, kart: String, colour: Int) {
+        val u = JSONObject(call("PUT", "/api/me", JSONObject().put("name", name).put("kart", kart).put("colour", colour).toString()))
+        prefs.edit().putString("me", u.toString()).apply()
+        me = parseMe(u)
+    }
 
     private fun keep(j: JSONObject) {
         token = j.getString("token")
@@ -99,12 +107,12 @@ class Api(context: Context) {
     suspend fun login(email: String, password: String) =
         keep(obj("POST", "/api/auth/login", JSONObject().put("email", email).put("password", password)))
 
-    suspend fun register(email: String, password: String, name: String, role: String) =
+    suspend fun register(email: String, password: String, name: String) =
         keep(
             obj(
                 "POST",
                 "/api/auth/register",
-                JSONObject().put("email", email).put("password", password).put("name", name).put("role", role),
+                JSONObject().put("email", email).put("password", password).put("name", name).put("role", "rider"),
             )
         )
 
@@ -129,10 +137,20 @@ class Api(context: Context) {
 
     suspend fun session(id: String) = obj("GET", "/api/sessions/$id")
 
-    suspend fun createSession(trackId: String, title: String, roomId: String? = null) =
-        obj("POST", "/api/sessions", JSONObject().put("trackId", trackId).put("title", title).apply { roomId?.let { put("roomId", it) } })
+    suspend fun createSession(trackId: String, title: String, roomId: String? = null, driving: Boolean = true) =
+        obj(
+            "POST",
+            "/api/sessions",
+            JSONObject().put("trackId", trackId).put("title", title).put("driving", driving).apply { roomId?.let { put("roomId", it) } },
+        )
 
-    suspend fun join(code: String) = obj("POST", "/api/sessions/join", JSONObject().put("code", code))
+    suspend fun join(code: String, watch: Boolean = false) = obj("POST", "/api/sessions/join", JSONObject().put("code", code).put("watch", watch))
+
+    /** Join a session you can already see (one in your room), to drive or to watch. */
+    suspend fun joinById(id: String, watch: Boolean) = obj("POST", "/api/sessions/join", JSONObject().put("id", id).put("watch", watch))
+
+    /** Everyone's latest live timing: rider id -> lap, speed, best, last, delta, along, running and age in ms. */
+    suspend fun liveTiming(id: String) = obj("GET", "/api/sessions/$id/live")
 
     suspend fun addRider(id: String, email: String) = obj("POST", "/api/sessions/$id/riders", JSONObject().put("email", email))
 
