@@ -39,7 +39,7 @@ import java.util.concurrent.Executors
 
 /** A QR code, drawn crisp at any size, with rounded modules. */
 @Composable
-fun QrCode(text: String, modifier: Modifier = Modifier, color: Color = Ax.Ink) {
+fun QrCode(text: String, modifier: Modifier = Modifier, color: Color = Ax.Ink, level: ErrorCorrectionLevel = ErrorCorrectionLevel.M) {
     val m =
         remember(text) {
             QRCodeWriter()
@@ -48,7 +48,7 @@ fun QrCode(text: String, modifier: Modifier = Modifier, color: Color = Ax.Ink) {
                     BarcodeFormat.QR_CODE,
                     0,
                     0,
-                    mapOf(EncodeHintType.MARGIN to 0, EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M),
+                    mapOf(EncodeHintType.MARGIN to 0, EncodeHintType.ERROR_CORRECTION to level),
                 )
         }
     Canvas(modifier.aspectRatio(1f)) {
@@ -61,7 +61,14 @@ fun QrCode(text: String, modifier: Modifier = Modifier, color: Color = Ax.Ink) {
 
 /** Camera that finds an Axiom join code. Falls back to typing the code. */
 @Composable
-fun ScanScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
+fun ScanScreen(
+    onCode: (String) -> Unit,
+    accept: (String) -> Boolean = { it.startsWith("axiom://join/", true) || it.matches(Regex("[A-Za-z0-9]{6}")) },
+    title: String = "Scan the session's QR code",
+    hint: String = "Point at the code on the organiser's screen",
+    canType: Boolean = true,
+    onClose: () -> Unit,
+) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var allowed by remember {
@@ -111,10 +118,7 @@ fun ScanScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
                                                         false,
                                                     )
                                                 val text = reader.decodeWithState(BinaryBitmap(HybridBinarizer(src))).text
-                                                if (
-                                                    !found &&
-                                                        (text.startsWith("axiom://join/", true) || text.matches(Regex("[A-Za-z0-9]{6}")))
-                                                ) {
+                                                if (!found && accept(text)) {
                                                     found = true
                                                     view.post { onCode(text) }
                                                 }
@@ -142,14 +146,14 @@ fun ScanScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
                 Spacer(Modifier.weight(1f))
             }
             Text(
-                if (typing) "Type the join code" else "Scan the session's QR code",
+                if (typing) "Type the join code" else title,
                 style = MaterialTheme.typography.headlineMedium,
                 color = Color.White,
             )
             Spacer(Modifier.height(6.dp))
             Text(
                 if (typing) "Six letters and numbers, shown under the QR code"
-                else if (allowed) "Point at the code on the organiser's screen" else "Allow the camera, or type the code instead",
+                else if (allowed) hint else if (canType) "Allow the camera, or type the code instead" else "Allow the camera to scan",
                 color = Ax.Fog,
             )
         }
@@ -158,7 +162,7 @@ fun ScanScreen(onCode: (String) -> Unit, onClose: () -> Unit) {
                 Field(code, { code = it.uppercase().filter(Char::isLetterOrDigit).take(6) }, "Join code")
                 Spacer(Modifier.height(12.dp))
                 PrimaryButton("Join session", Modifier.fillMaxWidth(), enabled = code.length == 6) { onCode(code) }
-            } else QuietButton("Type the code instead", Modifier.fillMaxWidth(), Icons.Rounded.Keyboard) { typing = true }
+            } else if (canType) QuietButton("Type the code instead", Modifier.fillMaxWidth(), Icons.Rounded.Keyboard) { typing = true }
         }
     }
 }

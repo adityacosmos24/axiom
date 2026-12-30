@@ -1,5 +1,7 @@
 package app.tracklap
 
+import android.content.Intent
+
 import android.os.Bundle
 import android.util.JsonReader
 import android.util.JsonToken
@@ -162,9 +164,12 @@ class LapsActivity : Screen() {
                 Engine.report(rec, track, out)
                 used.writeText(key)
             }
-            TrackMap(track) to LapReport.read(out)
+            val m = TrackMap(track)
+            val q = LapReport.read(out)
+            runCatching { Board.own(this, rec, m.name, q) } // your laps go on your leaderboard
+            m to q
         }) { r ->
-            r.onSuccess { (m, q) -> show(m, q) }
+            r.onSuccess { (m, q) -> show(m, q, rec) }
                 .onFailure {
                     page(
                         text(26f, words = "No lap times"),
@@ -174,7 +179,7 @@ class LapsActivity : Screen() {
         }
     }
 
-    private fun show(m: TrackMap, q: LapReport) {
+    private fun show(m: TrackMap, q: LapReport, rec: File) {
         val best = q.laps.firstOrNull { it.best }
         if (best == null) {
             page(
@@ -231,6 +236,9 @@ class LapsActivity : Screen() {
                     text(20f, words = "Kerb hits"),
                     text(15f, GREY, q.kerbs.entries.sortedByDescending { it.value }.take(5).joinToString("   ") { "Turn ${it.key} ×${it.value}" }),
                 ))),
+            button(if (Board.me(this) == null) "Compare with friends: make your driver profile" else "Leaderboard and share with friends", primary = true) {
+                startActivity(Intent(this, app.tracklap.ui.BoardActivity::class.java).putExtra(app.tracklap.ui.BoardActivity.SHARE, rec.nameWithoutExtension))
+            },
             text(
                 13f,
                 GREY,

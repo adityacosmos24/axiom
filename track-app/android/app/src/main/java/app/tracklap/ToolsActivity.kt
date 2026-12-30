@@ -43,6 +43,7 @@ class ToolsActivity : Screen() {
             sensors,
             button("Stop Android from closing the app") { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
             button("Live timer") { startActivity(Intent(this, LiveActivity::class.java)) },
+            button("Leaderboard: you and your friends") { startActivity(Intent(this, app.tracklap.ui.BoardActivity::class.java)) },
             card(
                 text(20f, words = "Tracks"),
                 tracks,
