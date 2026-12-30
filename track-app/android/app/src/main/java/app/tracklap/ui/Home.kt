@@ -28,7 +28,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
-import app.tracklap.ToolsActivity
 import app.tracklap.net.Api
 import app.tracklap.net.num
 import app.tracklap.net.objects
@@ -41,9 +40,9 @@ private data class Tab(val label: String, val icon: ImageVector)
 private fun Tabs(tabs: List<Tab>, content: @Composable (Int) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Scaffold(
-        containerColor = Ax.Ink,
+        containerColor = Color.Transparent,
         bottomBar = {
-            NavigationBar(containerColor = Ax.Carbon, tonalElevation = 0.dp) {
+            NavigationBar(containerColor = Ax.Ink.copy(alpha = .55f), tonalElevation = 0.dp) {
                 tabs.forEachIndexed { i, t ->
                     NavigationBarItem(
                         tab == i,
@@ -126,7 +125,7 @@ private fun Hero(icon: ImageVector, title: String, body: String, action: String,
     Column(
         Modifier.fillMaxWidth()
             .clip(shape)
-            .background(Ax.Carbon)
+            .background(Ax.GlassFill)
             .glow(alpha = .3f)
             .border(1.dp, Ax.Ember.copy(alpha = .25f), shape)
             .clickable(onClick = onClick)
@@ -185,7 +184,7 @@ private fun RiderToday(nav: NavHostController) {
                     nav.navigate("new-session?room=")
                 }
                 Tile(Icons.Rounded.DirectionsRun, "Practice solo", "Record, time laps, map a track", Modifier.weight(1f).fillMaxHeight()) {
-                    ctx.startActivity(Intent(ctx, ToolsActivity::class.java))
+                    ctx.startActivity(Intent(ctx, PracticeActivity::class.java))
                 }
             }
         }
@@ -372,7 +371,7 @@ var pendingTrack: String? = null
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrackPicker(tracks: List<JSONObject>, onDismiss: () -> Unit, onAdd: () -> Unit, onPick: (JSONObject) -> Unit) =
-    ModalBottomSheet(onDismiss, containerColor = Ax.Carbon) {
+    ModalBottomSheet(onDismiss, containerColor = Ax.Slate.copy(alpha = .94f)) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
             Text("Which track?", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(14.dp))

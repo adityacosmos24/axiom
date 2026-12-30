@@ -2,3 +2,6 @@ build/
 .gradle/
 local.properties
 app/src/main/jniLibs/
+
+# demo runs: real sessions with GPS, kept out of the repo; put the .trk.gz files here to bundle them
+app/src/main/assets/demo/

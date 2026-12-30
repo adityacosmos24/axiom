@@ -36,7 +36,7 @@ fun WelcomeScreen(onRole: (String) -> Unit) {
         delay(500)
         step = 2
     }
-    Box(Modifier.fillMaxSize().background(Ax.Ink).glow(alpha = .22f)) {
+    Box(Modifier.fillMaxSize().glow(alpha = .22f)) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp)) {
             Spacer(Modifier.weight(1f))
             Logo(72.dp, animate = true)
@@ -70,7 +70,7 @@ fun WelcomeScreen(onRole: (String) -> Unit) {
                     // recording, live timing and track mapping all work offline: no account needed to try them
                     val ctx = LocalContext.current
                     TextButton(
-                        { ctx.startActivity(android.content.Intent(ctx, app.tracklap.ToolsActivity::class.java)) },
+                        { ctx.startActivity(android.content.Intent(ctx, PracticeActivity::class.java)) },
                         Modifier.align(Alignment.CenterHorizontally),
                     ) {
                         Text("Practise on my own, without an account", color = Ax.Fog)
@@ -86,7 +86,7 @@ private fun RoleCard(icon: ImageVector, title: String, body: String, onClick: ()
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(Ax.Carbon)
+            .background(Ax.GlassFill)
             .border(1.dp, Ax.Line, RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
             .padding(18.dp),
@@ -130,7 +130,7 @@ fun AuthScreen(role: String, onDone: () -> Unit, onBack: () -> Unit) {
             busy = false
         }
     Column(
-        Modifier.fillMaxSize().background(Ax.Ink).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp)
+        Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp)
     ) {
         IconButton(onBack, Modifier.offset(x = (-12).dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
         Spacer(Modifier.height(12.dp))

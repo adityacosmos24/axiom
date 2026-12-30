@@ -36,7 +36,7 @@ for l in open(txt + '/points3D.txt'):
     q = l.split(); P3.append([float(q[1]), float(q[2]), float(q[3])])
 P3 = np.array(P3); tree = cKDTree(((Cs - Cs.mean(0)) @ np.c_[e1, e2]))
 dh, j = tree.query((P3 - Cs.mean(0)) @ np.c_[e1, e2]); rel = ((P3 - Cs[j]) @ n)[dh*scale < 6]   # points within 6 m (horizontally) of the path
-hist, edges = np.histogram(rel*scale, bins=np.arange(-3, 0.5, 0.02)); hcam = -edges[np.argmax(hist)] - 0.01
+hist, edges = np.histogram(rel*scale, bins=np.arange(-3, -0.2, 0.02)); hcam = -edges[np.argmax(hist)] - 0.01   # the road, not barriers at camera height (17 Oct)
 print(f'camera height above road: {hcam:.2f} m (from {len(rel)} nearby 3D points)')
 hcam_u = hcam/scale
 # segmentation model

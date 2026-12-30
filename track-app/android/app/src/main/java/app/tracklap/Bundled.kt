@@ -29,4 +29,27 @@ object Bundled {
             }
         }
     }
+
+    /** The demo runs (assets/demo/NAME.trk.gz) go into the recordings once each: one the user deleted stays deleted. */
+    @Volatile private var demosDone = false
+
+    @Synchronized
+    fun demos(c: Context, sessions: File) {
+        if (demosDone) return
+        demosDone = true
+        runCatching {
+            val prefs = c.getSharedPreferences("bundled-demos", Context.MODE_PRIVATE)
+            // the build may unzip NAME.trk.gz into NAME.trk, so take either
+            for (name in c.assets.list("demo").orEmpty().filter { it.endsWith(".trk.gz") || it.endsWith(".trk") }) {
+                val trk = name.removeSuffix(".gz")
+                if (prefs.getBoolean(trk, false)) continue
+                sessions.mkdirs()
+                val out = File(sessions, trk)
+                val tmp = File(sessions, "$trk.tmp")
+                val raw = c.assets.open("demo/$name")
+                (if (name.endsWith(".gz")) java.util.zip.GZIPInputStream(raw) else raw).use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                if (tmp.renameTo(out)) prefs.edit().putBoolean(trk, true).apply() else tmp.delete()
+            }
+        }
+    }
 }

@@ -39,7 +39,7 @@ fun SessionScreen(id: String, nav: NavHostController) {
     val ctx = LocalContext.current
     val api = Api.get(ctx)
     val s = load(id, every = 3000) { api.session(id) }
-    Column(Modifier.fillMaxSize().background(Ax.Ink)) {
+    Column(Modifier.fillMaxSize()) {
         TopBar(s.value?.optString("title") ?: "Session", { nav.popBackStack() }) {
             s.value?.let { StatusPill(it.optString("status")) }
             Spacer(Modifier.width(12.dp))
@@ -102,7 +102,7 @@ private fun HostPanel(j: JSONObject, riders: List<JSONObject>) {
             Column(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(28.dp))
-                    .background(Ax.Carbon)
+                    .background(Ax.GlassFill)
                     .glow(alpha = .25f)
                     .border(1.dp, Ax.Line, RoundedCornerShape(28.dp))
                     .padding(24.dp),
@@ -675,7 +675,7 @@ fun NewSessionScreen(nav: NavHostController, room: String?) {
     var title by remember { mutableStateOf(if (api.me?.owner == true) "Open practice" else "Laps with friends") }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize().background(Ax.Ink)) {
+    Column(Modifier.fillMaxSize()) {
         TopBar(if (api.me?.owner == true) "New session" else "Ride with friends", { nav.popBackStack() })
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(20.dp)) {
             item {
@@ -692,7 +692,7 @@ fun NewSessionScreen(nav: NavHostController, room: String?) {
                         Modifier.fillMaxWidth()
                             .padding(vertical = 4.dp)
                             .clip(RoundedCornerShape(18.dp))
-                            .background(if (on) Ax.Ember.copy(alpha = .12f) else Ax.Carbon)
+                            .background(if (on) Ax.Ember.copy(alpha = .12f) else Ax.Glass)
                             .border(1.dp, if (on) Ax.Ember else Ax.Line, RoundedCornerShape(18.dp))
                             .clickable { track = t.getString("id") }
                             .padding(12.dp),
