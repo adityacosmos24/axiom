@@ -160,21 +160,23 @@ fun LapBars(times: List<Double>, best: Int, off: Set<Int>, selected: Int, onSele
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
         times.forEachIndexed { i, t ->
             // quicker is taller: height from how far under the slow mark it is
-            val h = (((slow - t) / (slow - floor)).coerceIn(.06, 1.0) * p).toFloat()
+            val h = (((slow - t) / (slow - floor)).coerceIn(.1, 1.0) * p).toFloat()
             val cut = t > slow
             val sel = i == selected
             val h2 by animateFloatAsState(h, spring(dampingRatio = .7f), label = "bar")
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(38.dp).clickable { onSelect(i) }) {
-                Text(
-                    if (sel || i == best) "%.1f".format(Locale.US, t) else "",
-                    color = if (i == best) Ax.Amber else Ax.Mist,
-                    style = MaterialTheme.typography.labelMedium.merge(Tabular),
-                )
-                Spacer(Modifier.height(4.dp))
-                Box(Modifier.height(120.dp).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.height(140.dp).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                    Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "%.1f".format(Locale.US, t),
+                        color = if (i == best) Ax.Amber else if (sel) Ax.Mist else Ax.Fog,
+                        style = MaterialTheme.typography.labelMedium.merge(Tabular),
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(4.dp))
                     Box(
                         Modifier.fillMaxWidth()
-                            .fillMaxHeight(h2)
+                            .fillMaxHeight(h2 * .82f)
                             .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
                             .background(
                                 when {
@@ -185,6 +187,7 @@ fun LapBars(times: List<Double>, best: Int, off: Set<Int>, selected: Int, onSele
                             )
                             .then(if (sel) Modifier.border(2.dp, Color.White, RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 4.dp, bottomEnd = 4.dp)) else Modifier)
                     )
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text("${i + 1}", color = if (sel) Ax.Mist else Ax.Fog, style = MaterialTheme.typography.labelMedium)
@@ -233,10 +236,13 @@ fun SpeedTrace(
             drawLine(Color.White.copy(alpha = .06f), Offset(0f, sy(v)), Offset(w, sy(v)), 1.dp.toPx())
             drawText(text.measure("${kmh.toInt()}", small), topLeft = Offset(2.dp.toPx(), sy(v) - 13.dp.toPx()))
         }
-        for ((num, d) in turns) {
+        var lastX = -1e9f
+        for ((num, d) in turns.sortedBy { it.second }) {
             val x = sx(d.toFloat())
             if (x < 0 || x > w) continue
             drawLine(Color.White.copy(alpha = .05f), Offset(x, 0f), Offset(x, h), 1.dp.toPx())
+            if (x - lastX < 16.dp.toPx()) continue
+            lastX = x
             val t = text.measure("$num", small)
             drawText(t, topLeft = Offset(x - t.size.width / 2, h + 1.dp.toPx()))
         }
@@ -275,11 +281,13 @@ fun GCircle(side: FloatArray, fwd: FloatArray, speed: FloatArray, modifier: Modi
     val top = max(speed.maxOrNull() ?: 1f, 1f)
     Canvas(modifier.aspectRatio(1f)) {
         val c = center
-        val r = size.minDimension / 2 - 12.dp.toPx()
+        val r = size.minDimension / 2 - 22.dp.toPx()
         val g = 1.5f // the edge of the plot
         for (ring in listOf(.5f, 1f, 1.5f)) {
-            drawCircle(Color.White.copy(alpha = if (ring == 1f) .18f else .08f), r * ring / g, c, style = Stroke(1.dp.toPx()))
-            drawText(text.measure("%.1fg".format(Locale.US, ring), small), topLeft = Offset(c.x + 3.dp.toPx(), c.y - r * ring / g - 12.dp.toPx()))
+            val rr = r * ring / g
+            drawCircle(Color.White.copy(alpha = if (ring == 1f) .18f else .08f), rr, c, style = Stroke(1.dp.toPx()))
+            val t = text.measure("%.1f".format(Locale.US, ring), small)
+            drawText(t, topLeft = Offset(c.x + rr * .707f + 2.dp.toPx(), c.y + rr * .707f))
         }
         drawLine(Color.White.copy(alpha = .08f), Offset(c.x - r, c.y), Offset(c.x + r, c.y))
         drawLine(Color.White.copy(alpha = .08f), Offset(c.x, c.y - r), Offset(c.x, c.y + r))
@@ -289,9 +297,13 @@ fun GCircle(side: FloatArray, fwd: FloatArray, speed: FloatArray, modifier: Modi
             if (hypot(o.x - c.x, o.y - c.y) > r * 1.05f) continue
             drawCircle(ramp(speed[i] / top).copy(alpha = .55f), 2.2.dp.toPx(), o)
         }
-        for ((s, o) in listOf("Accelerate" to Offset(c.x, c.y - r - 2.dp.toPx()), "Brake" to Offset(c.x, c.y + r - 10.dp.toPx()))) {
+        val dirs = listOf("Accel" to Offset(0f, -1f), "Brake" to Offset(0f, 1f), "Left" to Offset(-1f, 0f), "Right" to Offset(1f, 0f))
+        for ((s, u) in dirs) {
             val t = text.measure(s, small)
-            drawText(t, topLeft = Offset(o.x - t.size.width / 2 + 28.dp.toPx(), o.y))
+            val o = Offset(c.x + u.x * (r + 4.dp.toPx()), c.y + u.y * (r + 4.dp.toPx()))
+            val left = when { u.x < 0 -> o.x - t.size.width; u.x > 0 -> o.x; else -> o.x - t.size.width / 2 }
+            val top = when { u.y < 0 -> o.y - t.size.height; u.y > 0 -> o.y; else -> o.y - t.size.height / 2 }
+            drawText(t, topLeft = Offset(left.coerceIn(0f, size.width - t.size.width), top.coerceIn(0f, size.height - t.size.height)))
         }
     }
 }

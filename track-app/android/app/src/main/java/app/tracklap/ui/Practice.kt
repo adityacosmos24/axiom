@@ -78,7 +78,7 @@ class PracticeActivity : ComponentActivity() {
 /** Recordings on the phone, and what the engine made of them. */
 object Sessions {
     data class Summary(val track: String, val laps: List<Double>, val off: List<Boolean>, val ideal: Double?, val top: Double?) {
-        val best get() = laps.filterIndexed { i, _ -> !off.getOrElse(i) { false } }.minOrNull() ?: laps.minOrNull()
+        val best get() = laps.minOrNull()
     }
 
     fun all(c: Context): List<File> =
@@ -242,6 +242,7 @@ private fun PracticeHome(onOpen: (File, File) -> Unit, onLive: () -> Unit, onBoa
     val record = rememberRecorder()
     var me by remember { mutableStateOf(Board.me(ctx)) }
     var maps by remember { mutableStateOf<List<TrackMap>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
     var recs by remember { mutableStateOf<List<File>>(emptyList()) }
     var sums by remember { mutableStateOf<Map<String, Sessions.Summary>>(emptyMap()) }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -265,6 +266,7 @@ private fun PracticeHome(onOpen: (File, File) -> Unit, onLive: () -> Unit, onBoa
             board = Board.load(ctx)
             me = Board.me(ctx)
         }
+        loaded = true
         if (status.recording) return@LaunchedEffect
         for (f in recs) {
             if (f.name in sums) continue
@@ -308,7 +310,8 @@ private fun PracticeHome(onOpen: (File, File) -> Unit, onLive: () -> Unit, onBoa
         Appear(2) { BatteryNudge() }
         Appear(3) {
             val m = maps.firstOrNull()
-            if (m != null) TrackCard(m, maps.size, onView = { showMap = m }) { ctx.startActivity(Intent(ctx, SurveyActivity::class.java)) }
+            if (!loaded) Spacer(Modifier.height(150.dp))
+            else if (m != null) TrackCard(m, maps.size, onView = { showMap = m }) { ctx.startActivity(Intent(ctx, SurveyActivity::class.java)) }
             else
                 Panel(onClick = { ctx.startActivity(Intent(ctx, SurveyActivity::class.java)) }) {
                     Text("Map your first track", style = MaterialTheme.typography.titleLarge)
@@ -326,7 +329,7 @@ private fun PracticeHome(onOpen: (File, File) -> Unit, onLive: () -> Unit, onBoa
             Text("Recordings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
             Text("${recs.size}", color = Ax.Fog, style = MaterialTheme.typography.titleMedium)
         }
-        if (recs.isEmpty())
+        if (loaded && recs.isEmpty())
             Panel { Empty(Icons.Rounded.Sensors, "No recordings yet", "Tap the big button, put the phone in a zipped chest pocket and drive.") }
         recs.forEachIndexed { i, f ->
             Appear(6 + i) {
@@ -452,16 +455,15 @@ private fun RecorderCard(s: Status, record: (String) -> Unit, ctx: Context) {
         AnimatedVisibility(s.on) {
             Column {
                 Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val acc = s.gpsAccuracy
                     SensorChip(
-                        if (acc == null) "GPS searching" else "GPS ±%.0f m".format(Locale.US, acc),
+                        if (acc == null) "Finding GPS" else "GPS ±%.0f m".format(Locale.US, acc),
                         if (acc == null) Ax.Rose else if (acc <= 5) Ax.Mint else if (acc <= 12) Ax.Amber else Ax.Rose,
-                        Modifier.weight(1.3f),
                     )
-                    SensorChip("${s.satellites} sats" + if (s.dualFrequency) " L5" else "", if (s.satellites >= 8) Ax.Mint else Ax.Amber, Modifier.weight(1f))
+                    SensorChip("${s.satellites} satellites" + if (s.dualFrequency) ", L5" else "", if (s.satellites >= 8) Ax.Mint else Ax.Amber)
                     val hz = minOf(s.rates[Chunks.ACCEL] ?: 0, s.rates[Chunks.GYRO] ?: 0)
-                    SensorChip("Motion $hz Hz", if (hz >= 90) Ax.Mint else if (hz > 0) Ax.Amber else Ax.Rose, Modifier.weight(1.1f))
+                    SensorChip("Motion $hz/s", if (hz >= 90) Ax.Mint else if (hz > 0) Ax.Amber else Ax.Rose)
                 }
                 if (state == 1)
                     TextButton({ record(RecorderService.START) }) { Text("Start recording now", color = Ax.Amber) }

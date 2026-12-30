@@ -94,9 +94,9 @@ class BoardTest {
         assertTrue(today.rows[0].best <= today.rows[1].best)
         val mine = today.rows.first { it.driver.id == me.id }
         assertEquals(16, mine.laps)
-        // the best lap ignores laps marked off track
-        val clean = all.filter { it.driver.id == me.id && it.day == "2026-12-30" }.flatMap { it.laps }.filter { !it.off }
-        assertEquals(clean.minOf { it.time }, mine.best, 1e-9)
+        // the best lap is the fastest one, as the engine reports it, even when flagged possibly off track
+        val laps = all.filter { it.driver.id == me.id && it.day == "2026-12-30" }.flatMap { it.laps }
+        assertEquals(laps.minOf { it.time }, mine.best, 1e-9)
         // best sectors add up to no more than the best lap
         assertTrue(mine.possible!! <= mine.best + 1e-9)
         assertEquals(3, today.sectorKings.size)

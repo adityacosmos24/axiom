@@ -38,7 +38,8 @@ object Board {
         val kerbs: Int = 0,
     ) {
         val key get() = driver.id + "/" + session
-        val best get() = laps.filter { !it.off }.minByOrNull { it.time } ?: laps.minByOrNull { it.time }
+        /** the fastest lap, as the engine reports it; a lap marked possibly off track still counts, and shows its flag */
+        val best get() = laps.minByOrNull { it.time }
     }
 
     /** One driver's day at a track, for the standings. */
@@ -144,7 +145,7 @@ object Board {
                 val rows =
                     rs.groupBy { it.driver.id }.values.map { mine ->
                         val laps = mine.flatMap { it.laps }
-                        val clean = laps.filter { !it.off }.ifEmpty { laps }
+                        val clean = laps
                         val n = clean.maxOf { it.sectors.size }
                         val bests = (0 until n).map { i -> clean.mapNotNull { it.sectors.getOrNull(i) }.min() }
                         Row(

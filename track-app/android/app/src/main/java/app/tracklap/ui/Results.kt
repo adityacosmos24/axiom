@@ -99,7 +99,7 @@ private fun Results(rec: File, m: TrackMap, q: LapReport, onBoard: () -> Unit) {
     val vmin = remember { q.laps.flatMap { l -> q.range(l).map { allSpeed?.get(it) ?: 0f } }.minOrNull() ?: 0f }
     val vmax = remember { q.laps.flatMap { l -> q.range(l).map { allSpeed?.get(it) ?: 0f } }.maxOrNull() ?: 1f }
     val turns = remember { q.corners.map { Triple(it.number, it.start + it.length / 2, it.side.startsWith("L")) } }
-    val clean = q.laps.filter { !it.off }.ifEmpty { q.laps }
+    val clean = q.laps
     val nSec = clean.maxOf { it.sectors.size }
     val bestSec = (0 until nSec).map { i -> clean.mapNotNull { it.sectors.getOrNull(i) }.min() }
     val top = sp?.maxOrNull()?.times(3.6f)
@@ -181,7 +181,7 @@ private fun Results(rec: File, m: TrackMap, q: LapReport, onBoard: () -> Unit) {
                         ) {
                             Text("S${i + 1}", color = if (isBest) Purple else Ax.Fog, style = MaterialTheme.typography.labelMedium)
                             Text("%.2f".format(Locale.US, s), style = MaterialTheme.typography.titleMedium.merge(Tabular), color = if (isBest) Purple else Ax.Mist)
-                            Text(if (isBest) "fastest" else "+%.2f".format(Locale.US, s - (b ?: s)), color = Ax.Fog, style = MaterialTheme.typography.labelMedium.merge(Tabular))
+                            Text(if (isBest) "fastest" else "%+.2f".format(Locale.US, s - (b ?: s)), color = Ax.Fog, style = MaterialTheme.typography.labelMedium.merge(Tabular))
                         }
                     }
                 }
@@ -206,7 +206,7 @@ private fun Results(rec: File, m: TrackMap, q: LapReport, onBoard: () -> Unit) {
                             Stat("Accelerating", "%.2f g".format(Locale.US, (fwd.maxOrNull() ?: 0f) / 9.81f))
                         }
                     }
-                    Text("Each dot is a moment of the cur. The fuller the circle, the more of the tyres' grip you used.", color = Ax.Dim, style = MaterialTheme.typography.bodyMedium)
+                    Text("Each dot is a moment of the lap. The fuller the circle, the more of the tyres' grip you used.", color = Ax.Dim, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         // turn by turn
@@ -292,7 +292,9 @@ private fun TurnCard(d: LapReport.Drive, c: LapReport.Corner?, ideal: Double?) =
         Spacer(Modifier.height(8.dp))
         Text("In %.0f  →  out %.0f".format(Locale.US, d.entry, d.exit), color = Ax.Mist, style = MaterialTheme.typography.bodyMedium.merge(Tabular))
         Text(
-            d.brakeAt?.let { "Brakes %.0f m before, %.2f g".format(Locale.US, -it, d.brakeG) } ?: "No braking",
+            d.brakeAt?.let {
+                if (it < 0) "Brakes %.0f m before, %.2f g".format(Locale.US, -it, d.brakeG) else "Brakes %.0f m into it, %.2f g".format(Locale.US, it, d.brakeG)
+            } ?: "No braking",
             color = Ax.Fog,
             style = MaterialTheme.typography.bodyMedium,
         )
