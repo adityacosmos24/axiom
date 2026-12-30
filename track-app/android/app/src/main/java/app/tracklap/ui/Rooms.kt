@@ -109,7 +109,7 @@ fun RoomsTab(nav: NavHostController) {
 fun RoomScreen(id: String, nav: NavHostController) {
     val api = Api.get(LocalContext.current)
     val r = load(id) { api.room(id) }
-    Column(Modifier.fillMaxSize().background(Ax.Ink)) {
+    Column(Modifier.fillMaxSize()) {
         TopBar(r.value?.optString("name") ?: "Room", { nav.popBackStack() })
         Loaded(r) { room ->
             LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -187,7 +187,7 @@ fun SettingsScreen(nav: NavHostController, onSignOut: () -> Unit) {
     var server by remember { mutableStateOf(api.server) }
     var calls by remember { mutableStateOf(Announcer.calls(ctx)) }
     var voice by remember { mutableStateOf(Announcer.mode(ctx)) }
-    Column(Modifier.fillMaxSize().background(Ax.Ink).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopBar("You", { nav.popBackStack() })
         Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(me?.name ?: "?", size = 60.dp)

@@ -35,7 +35,12 @@ object Ax {
     val Carbon = Color(0xFF12161D)
     val Slate = Color(0xFF1A2029)
     val Raised = Color(0xFF212833)
-    val Line = Color(0x17FFFFFF)
+    val Line = Color(0x24FFFFFF)
+    /** Frosted glass: a see-through fill that lets the aurora behind it glow through. */
+    val Glass = Color(0x14FFFFFF)
+    val GlassFill = Brush.verticalGradient(listOf(Color(0x1FFFFFFF), Color(0x0AFFFFFF)))
+    val GlassEdge = Brush.verticalGradient(listOf(Color(0x40FFFFFF), Color(0x0FFFFFFF)))
+    val Violet = Color(0xFF8B5CF6)
     val Mist = Color(0xFFECEFF4)
     val Fog = Color(0xFF8C96A5)
     val Dim = Color(0xFF5D6675)
@@ -170,9 +175,7 @@ fun QuietButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? 
         modifier
             .scale(sc)
             .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Ax.Slate)
-            .border(1.dp, Ax.Line, RoundedCornerShape(16.dp))
+            .glass(RoundedCornerShape(16.dp))
             .clickable(src, null, onClick = onClick)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -192,9 +195,7 @@ fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, padding:
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier
-            .clip(shape)
-            .background(Ax.Carbon)
-            .border(1.dp, Ax.Line, shape)
+            .glass(shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(padding),
         content = content,
@@ -272,8 +273,8 @@ fun Field(
             OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = Ax.Ember,
                 unfocusedBorderColor = Ax.Line,
-                focusedContainerColor = Ax.Carbon,
-                unfocusedContainerColor = Ax.Carbon,
+                focusedContainerColor = Ax.Glass,
+                unfocusedContainerColor = Ax.Glass,
                 cursorColor = Ax.Ember,
                 focusedLabelColor = Ax.Ember,
             ),
@@ -283,7 +284,7 @@ fun Field(
 @Composable
 fun Empty(icon: ImageVector, title: String, body: String, action: (@Composable () -> Unit)? = null) =
     Column(Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(64.dp).clip(CircleShape).background(Ax.Slate), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(64.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = Ax.Fog, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.height(16.dp))
@@ -330,5 +331,28 @@ fun Modifier.glow(color: Color = Ax.Ember, alpha: Float = .18f) = drawBehind {
             center = Offset(size.width * .9f, 0f),
             radius = size.width * .95f,
         )
+    )
+}
+
+/** A frosted-glass surface: see-through fill, a bright top edge fading down, clipped to [shape]. */
+fun Modifier.glass(shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(22.dp)) =
+    clip(shape).background(Ax.GlassFill).border(1.dp, Ax.GlassEdge, shape)
+
+/** The backdrop every screen sits on: deep ink with slow-drifting ember, violet and sky glows for the glass to catch. */
+@Composable
+fun Aurora(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val drift by rememberInfiniteTransition(label = "aurora").animateFloat(0f, 1f, infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Reverse), label = "d")
+    Box(
+        modifier.fillMaxSize().drawBehind {
+            drawRect(Ax.Ink)
+            val w = size.width
+            val h = size.height
+            fun blob(c: Color, a: Float, x: Float, y: Float, r: Float) =
+                drawCircle(Brush.radialGradient(listOf(c.copy(alpha = a), Color.Transparent), Offset(x, y), r), r, Offset(x, y))
+            blob(Ax.Ember, .30f, w * (.95f - .15f * drift), h * (.04f + .05f * drift), w * .85f)
+            blob(Ax.Violet, .22f, w * (.05f + .2f * drift), h * (.45f - .08f * drift), w * .9f)
+            blob(Ax.Sky, .16f, w * (.8f - .1f * drift), h * (.95f - .05f * drift), w * .95f)
+        },
+        content = content,
     )
 }

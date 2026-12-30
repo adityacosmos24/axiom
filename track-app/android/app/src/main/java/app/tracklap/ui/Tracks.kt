@@ -60,7 +60,7 @@ fun ImportTrackScreen(nav: NavHostController) {
                     name = fileName.substringBeforeLast('.').replace('_', ' ').replace('-', ' ').replaceFirstChar { it.uppercase() }
             }
         }
-    Column(Modifier.fillMaxSize().background(Ax.Ink)) {
+    Column(Modifier.fillMaxSize()) {
         TopBar("Add a track", { nav.popBackStack() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Text("Upload a map of the track", style = MaterialTheme.typography.headlineMedium)
@@ -73,7 +73,7 @@ fun ImportTrackScreen(nav: NavHostController) {
             Row(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Ax.Carbon)
+                    .background(Ax.GlassFill)
                     .border(1.5.dp, if (file != null) Ax.Ember else Ax.Line, RoundedCornerShape(22.dp))
                     .clickable { pick.launch(arrayOf("*/*")) }
                     .padding(20.dp),
@@ -182,7 +182,7 @@ fun TrackScreen(id: String, nav: NavHostController) {
     val t = load(id) { api.tracks().objects().first { it.getString("id") == id } }
     val board = load(id) { api.leaderboard(id).objects() }
     val races = load(id) { api.trackSessions(id).objects() }
-    LazyColumn(Modifier.fillMaxSize().background(Ax.Ink), contentPadding = PaddingValues(bottom = 32.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item { TopBar(t.value?.optString("name") ?: "Track", { nav.popBackStack() }) }
         item {
             t.value?.let { tr ->

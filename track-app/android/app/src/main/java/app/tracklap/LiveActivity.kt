@@ -41,7 +41,7 @@ class LiveActivity : Screen() {
         times = text(20f)
         help = text(16f, GREY)
         list = column()
-        ready = button("") { record(if (RecorderService.status.on) RecorderService.STOP else RecorderService.READY) }
+        ready = button("", primary = true) { record(if (RecorderService.status.on) RecorderService.STOP else RecorderService.READY) }
         voice =
             button("") {
                 val next = Announcer.Mode.entries[(Announcer.mode(this).ordinal + 1) % 3]

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -36,11 +37,12 @@ fun AxiomApp(link: String?, onLinkUsed: () -> Unit) {
                 .onFailure { snack.showSnackbar(it.message ?: "Couldn't join") }
         }
     }
-    Scaffold(containerColor = Ax.Ink, snackbarHost = { SnackbarHost(snack) }) { _ ->
+    Aurora {
+    Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snack) }) { _ ->
         NavHost(
             nav,
             if (api.signedIn) "home" else "welcome",
-            Modifier.fillMaxSize().background(Ax.Ink),
+            Modifier.fillMaxSize(),
             enterTransition = { enter },
             exitTransition = { exit },
             popEnterTransition = { fadeIn(tween(260)) },
@@ -78,6 +80,7 @@ fun AxiomApp(link: String?, onLinkUsed: () -> Unit) {
                 }
             }
         }
+    }
     }
 }
 

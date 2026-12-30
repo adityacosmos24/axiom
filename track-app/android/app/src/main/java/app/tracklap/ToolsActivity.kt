@@ -32,7 +32,7 @@ class ToolsActivity : Screen() {
         detail = text(16f, GREY)
         sensors = text(15f, GREY)
         list = column()
-        ready = button("Get ready") { record(if (RecorderService.status.on) RecorderService.STOP else RecorderService.READY) }
+        ready = button("Get ready", primary = true) { record(if (RecorderService.status.on) RecorderService.STOP else RecorderService.READY) }
         now = button("Start recording now") { record(RecorderService.START) }
         tracks = column()
         page(
@@ -43,11 +43,12 @@ class ToolsActivity : Screen() {
             sensors,
             button("Stop Android from closing the app") { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
             button("Live timer") { startActivity(Intent(this, LiveActivity::class.java)) },
-            text(20f, words = "Tracks").apply { setPadding(0, dp(20), 0, 0) },
-            tracks,
-            button("Map a new track") { startActivity(Intent(this, SurveyActivity::class.java)) },
-            text(20f, words = "Recordings").apply { setPadding(0, dp(20), 0, 0) },
-            list,
+            card(
+                text(20f, words = "Tracks"),
+                tracks,
+                button("Map a new track") { startActivity(Intent(this, SurveyActivity::class.java)) },
+            ),
+            card(text(20f, words = "Recordings"), list),
         )
     }
 

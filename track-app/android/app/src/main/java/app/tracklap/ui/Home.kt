@@ -41,9 +41,9 @@ private data class Tab(val label: String, val icon: ImageVector)
 private fun Tabs(tabs: List<Tab>, content: @Composable (Int) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Scaffold(
-        containerColor = Ax.Ink,
+        containerColor = Color.Transparent,
         bottomBar = {
-            NavigationBar(containerColor = Ax.Carbon, tonalElevation = 0.dp) {
+            NavigationBar(containerColor = Ax.Ink.copy(alpha = .55f), tonalElevation = 0.dp) {
                 tabs.forEachIndexed { i, t ->
                     NavigationBarItem(
                         tab == i,
@@ -126,7 +126,7 @@ private fun Hero(icon: ImageVector, title: String, body: String, action: String,
     Column(
         Modifier.fillMaxWidth()
             .clip(shape)
-            .background(Ax.Carbon)
+            .background(Ax.GlassFill)
             .glow(alpha = .3f)
             .border(1.dp, Ax.Ember.copy(alpha = .25f), shape)
             .clickable(onClick = onClick)
@@ -372,7 +372,7 @@ var pendingTrack: String? = null
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrackPicker(tracks: List<JSONObject>, onDismiss: () -> Unit, onAdd: () -> Unit, onPick: (JSONObject) -> Unit) =
-    ModalBottomSheet(onDismiss, containerColor = Ax.Carbon) {
+    ModalBottomSheet(onDismiss, containerColor = Ax.Slate.copy(alpha = .94f)) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
             Text("Which track?", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(14.dp))

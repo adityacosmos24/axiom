@@ -211,11 +211,11 @@ class LapsActivity : Screen() {
         page(
             text(26f, words = m.name),
             text(16f, GREY, "Best lap ${lapTime(best.time)}. Its line is shown on the map."),
-            MapView(this, m, x, y),
-            list,
-            *(if (tips.isEmpty()) emptyArray() else arrayOf(text(20f, words = "Where time was lost"), text(15f, GREY, tips))),
+            card(MapView(this, m, x, y)),
+            card(text(20f, words = "Laps"), list),
+            *(if (tips.isEmpty()) emptyArray() else arrayOf(card(text(20f, words = "Where time was lost"), text(15f, GREY, tips)))),
             *(q.ideal?.takeIf { it.gain >= 0.05 }?.let { i ->
-                arrayOf(
+                arrayOf(card(
                     text(20f, words = "The ideal line"),
                     text(
                         15f,
@@ -223,18 +223,18 @@ class LapsActivity : Screen() {
                         "About %.1f s a lap: a %s lap is possible.".format(Locale.US, i.gain, lapTime(i.time)) +
                             i.turns.take(3).joinToString("") { (c, g) -> "\nTurn $c: %.2f s".format(Locale.US, g) },
                     ),
-                )
+                ))
             } ?: emptyArray()),
             *(if (q.kerbs.isEmpty()) emptyArray()
             else
-                arrayOf(
+                arrayOf(card(
                     text(20f, words = "Kerb hits"),
                     text(15f, GREY, q.kerbs.entries.sortedByDescending { it.value }.take(5).joinToString("   ") { "Turn ${it.key} ×${it.value}" }),
-                )),
+                ))),
             text(
                 13f,
                 GREY,
-                "Calculated from phone sensors, not an official timing system." +
+                "\nCalculated from phone sensors, not an official timing system." +
                     if (q.converged) "" else " The result for this recording is less certain than usual.",
             ),
         )
