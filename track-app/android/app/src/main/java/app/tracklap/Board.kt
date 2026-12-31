@@ -239,14 +239,14 @@ object Board {
     /** Your result for one recording, from the engine's report; also put on your board. Null without a profile or full laps. */
     fun own(c: Context, recording: File, track: String, q: LapReport): Result? {
         val me = if (isDemo(recording)) me(c)?.takeIf { it.id == ADMIN.id } ?: ADMIN else me(c) ?: return null
-        if (q.laps.isEmpty()) return null
+        if (q.laps.none { !it.pit }) return null
         val r =
             Result(
                 me,
                 recording.nameWithoutExtension,
                 track,
                 recording.name.take(10),
-                q.laps.map { Lap(it.time, it.sectors, it.off) },
+                q.laps.filter { !it.pit }.map { Lap(it.time, it.sectors, it.off) }, // a pit lap is not a racing lap
                 q.ideal?.time,
                 q.kerbs.values.sum(),
             )

@@ -145,7 +145,11 @@ private fun Results(rec: File, m: TrackMap, q: LapReport, onBoard: () -> Unit) {
             Panel(padding = 16.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Overline("Lap ${cur.number}", modifier = Modifier.weight(1f))
-                    if (cur.best) Pill("Best", Ax.Amber) else Pill("+%.2f".format(Locale.US, cur.time - bl.time), Ax.Fog)
+                    when {
+                        cur.best -> Pill("Best", Ax.Amber)
+                        cur.pit -> Pill("Pit lap · ${lap(cur.time)}", Ax.Fog)
+                        else -> Pill("+%.2f".format(Locale.US, cur.time - bl.time), Ax.Fog)
+                    }
                 }
                 if (pedal != null) {
                     Spacer(Modifier.height(10.dp))
@@ -210,7 +214,7 @@ private fun Results(rec: File, m: TrackMap, q: LapReport, onBoard: () -> Unit) {
             Panel(padding = 16.dp) {
                 Overline("Every lap  ·  tap one")
                 Spacer(Modifier.height(10.dp))
-                LapBars(q.laps.map { it.time }, best, q.laps.indices.filter { q.laps[it].off }.toSet(), sel, { sel = it }, Modifier.fillMaxWidth())
+                LapBars(q.laps.map { it.time }, best, q.laps.indices.filter { q.laps[it].off }.toSet(), sel, { sel = it }, Modifier.fillMaxWidth(), pit = q.laps.indices.filter { q.laps[it].pit }.toSet())
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.weight(1f)) {

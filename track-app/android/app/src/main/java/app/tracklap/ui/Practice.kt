@@ -77,6 +77,9 @@ class PracticeActivity : ComponentActivity() {
 
 /** Recordings on the phone, and what the engine made of them. */
 object Sessions {
+    /** Changes whenever the engine's laps change, so recordings already worked out are worked out again. */
+    const val ENGINE = "engine-2026-12-31"
+
     data class Summary(val track: String, val laps: List<Double>, val off: List<Boolean>, val ideal: Double?, val top: Double?) {
         val best get() = laps.minOrNull()
     }
@@ -108,7 +111,7 @@ object Sessions {
 
     /** The map to time [f] on without asking: the only one, or Aruani Grid for the demo runs. */
     fun track(c: Context, f: File): File? {
-        val maps = RecorderService.tracks(c).listFiles { x -> x.extension == "json" }.orEmpty()
+        val maps = TrackMap.files(c)
         return maps.singleOrNull() ?: if (Board.isDemo(f)) maps.firstOrNull { it.name == "aruani-grid.json" } else null
     }
 
@@ -116,7 +119,7 @@ object Sessions {
     fun analyse(c: Context, rec: File, track: File): Pair<TrackMap, LapReport> {
         val out = File(rec.path + ".laps.json")
         val used = File(rec.path + ".laps.track")
-        val key = track.name + track.lastModified()
+        val key = track.name + track.lastModified() + ENGINE // a new engine works every recording out again
         if (!out.exists() || !used.exists() || used.readText() != key) {
             Engine.report(rec, track, out)
             used.writeText(key)
@@ -130,8 +133,9 @@ object Sessions {
             sum(rec).writeText(
                 JSONObject()
                     .put("track", m.name)
-                    .put("laps", JSONArray(q.laps.map { it.time }))
-                    .put("off", JSONArray(q.laps.map { it.off }))
+                    .put("laps", JSONArray(q.laps.filter { !it.pit }.map { it.time })) // racing laps: a pit lap is never the best
+                    .put("off", JSONArray(q.laps.filter { !it.pit }.map { it.off }))
+                    .put("pit", q.laps.count { it.pit })
                     .apply {
                         q.ideal?.let { put("ideal", it.time) }
                         top?.let { put("top", it) }

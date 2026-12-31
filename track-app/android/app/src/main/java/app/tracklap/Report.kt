@@ -45,7 +45,7 @@ class LapReport(
         return a..b
     }
 
-    data class Lap(val number: Int, val start: Double, val time: Double, val sectors: List<Double>, val best: Boolean, val off: Boolean)
+    data class Lap(val number: Int, val start: Double, val time: Double, val sectors: List<Double>, val best: Boolean, val off: Boolean, val pit: Boolean = false)
 
     data class Tip(val lap: Int, val corner: Int, val loss: Double, val why: String)
 
@@ -81,6 +81,7 @@ class LapReport(
                                 val sec = ArrayList<Double>()
                                 var best = false
                                 var off = false
+                                var pit = false
                                 r.each { q ->
                                     when (q) {
                                         "number" -> n = r.nextInt()
@@ -89,10 +90,11 @@ class LapReport(
                                         "sectors" -> r.list { sec += r.nextDouble() }
                                         "best" -> best = r.nextBoolean()
                                         "off_track" -> off = r.nextBoolean()
+                                        "pit" -> pit = r.nextBoolean()
                                         else -> r.skipValue()
                                     }
                                 }
-                                laps += Lap(n, s, time, sec, best, off)
+                                laps += Lap(n, s, time, sec, best, off, pit)
                             }
                         "tips" ->
                             r.list {

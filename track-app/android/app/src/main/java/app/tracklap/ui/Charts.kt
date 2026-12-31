@@ -176,9 +176,9 @@ fun RampLegend(lo: String, hi: String, modifier: Modifier = Modifier, colours: L
  * flatten the rest.
  */
 @Composable
-fun LapBars(times: List<Double>, best: Int, off: Set<Int>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun LapBars(times: List<Double>, best: Int, off: Set<Int>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, pit: Set<Int> = emptySet()) {
     if (times.isEmpty()) return
-    val sorted = times.sorted()
+    val sorted = times.filterIndexed { i, _ -> i !in pit }.ifEmpty { times }.sorted()
     val median = sorted[sorted.size / 2]
     val fast = sorted.first()
     val slow = max(median * 1.08, fast + 1.0)
@@ -195,7 +195,7 @@ fun LapBars(times: List<Double>, best: Int, off: Set<Int>, selected: Int, onSele
                 Box(Modifier.height(140.dp).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                     Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        "%.1f".format(Locale.US, t),
+                        if (i in pit) "Pit" else "%.1f".format(Locale.US, t),
                         color = if (i == best) Ax.Amber else if (sel) Ax.Mist else Ax.Fog,
                         style = MaterialTheme.typography.labelMedium.merge(Tabular),
                         maxLines = 1,

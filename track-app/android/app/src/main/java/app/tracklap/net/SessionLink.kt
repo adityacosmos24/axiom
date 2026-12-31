@@ -5,6 +5,7 @@ import android.util.Log
 import app.tracklap.Live
 import app.tracklap.LiveSession
 import app.tracklap.RecorderService
+import app.tracklap.TrackMap
 import java.io.File
 import kotlinx.coroutines.*
 import org.json.JSONArray
@@ -27,7 +28,9 @@ object SessionLink {
         val map = Api.get(c).trackMap(trackId)
         val f = File(RecorderService.tracks(c).apply { mkdirs() }, "session-$trackId.json")
         f.writeText(map)
-        LiveSession.choose(c, f.name)
+        // the phone's own copy of the same track, when it has one: one Aruani Grid, not two
+        val own = TrackMap.files(c).firstOrNull { !it.name.startsWith("session-") && TrackMap.name(it) == TrackMap.name(f) }
+        LiveSession.choose(c, (own ?: f).name)
         c.getSharedPreferences("link", Context.MODE_PRIVATE)
             .edit()
             .putString("session", session)

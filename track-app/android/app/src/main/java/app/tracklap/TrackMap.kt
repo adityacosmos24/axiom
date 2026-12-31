@@ -56,11 +56,23 @@ class TrackMap(val file: File) {
     }
 
     companion object {
-        fun all(c: Context) =
-            RecorderService.tracks(c)
-                .listFiles { f -> f.extension == "json" }
-                ?.sorted()
-                ?.mapNotNull { runCatching { TrackMap(it) }.getOrNull() } ?: emptyList()
+        fun all(c: Context) = files(c).mapNotNull { runCatching { TrackMap(it) }.getOrNull() }
+
+        /**
+         * The phone's track files, one per track: a race's copy of a track (session-*.json, fetched from the server) is left out when the
+         * phone already has that track under its own name.
+         */
+        fun files(c: Context): List<File> {
+            val all = RecorderService.tracks(c).listFiles { f -> f.extension == "json" }?.sorted().orEmpty()
+            val (race, own) = all.partition { it.name.startsWith("session-") }
+            val names = own.mapNotNull { name(it) }.toSet()
+            return own + race.filter { name(it) !in names }
+        }
+
+        /** The name inside a track file, read without loading the whole map. */
+        fun name(f: File): String? =
+            runCatching { Regex("\"name\"\\s*:\\s*\"([^\"]*)\"").find(f.bufferedReader().use { r -> CharArray(4096).let { String(it, 0, r.read(it).coerceAtLeast(0)) } })?.groupValues?.get(1) }
+                .getOrNull()
     }
 }
 

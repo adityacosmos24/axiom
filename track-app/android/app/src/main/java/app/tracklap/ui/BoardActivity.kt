@@ -71,7 +71,7 @@ class BoardActivity : ComponentActivity() {
                 val used = File(rec.path + ".laps.track")
                 if (!out.exists() || !used.exists()) continue
                 val key = used.readText()
-                val track = tracks.firstOrNull { key == it.name + it.lastModified() } ?: continue
+                val track = tracks.firstOrNull { key == it.name + it.lastModified() + app.tracklap.ui.Sessions.ENGINE } ?: continue
                 runCatching { Board.own(c, rec, TrackMap(track).name, LapReport.read(out)) }
             }
         }
