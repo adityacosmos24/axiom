@@ -632,6 +632,10 @@ private fun RecordingCard(f: File, s: Sessions.Summary?, working: Boolean, live:
                         Spacer(Modifier.width(8.dp))
                         Pill("Demo · kqubit", Ax.Sky)
                     }
+                    app.tracklap.net.Sync.addedBy[f.nameWithoutExtension]?.let {
+                        Spacer(Modifier.width(8.dp))
+                        Pill("Added by $it", Ax.Sky)
+                    }
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(

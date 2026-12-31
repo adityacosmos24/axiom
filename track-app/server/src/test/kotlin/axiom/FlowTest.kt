@@ -272,4 +272,61 @@ class FlowTest {
         assertEquals(HttpStatusCode.OK, call(HttpMethod.Delete, "/api/recordings/$name", a).first)
         assertEquals(HttpStatusCode.NotFound, call(HttpMethod.Get, "/api/recordings/$name", a).first)
     }
+
+    @Test
+    fun theHostAddsARecordingForADriverWhoCouldNot() = testApplication {
+        val db = db()
+        application { axiom(config(), db) }
+        suspend fun register(email: String) =
+            call(HttpMethod.Post, "/api/auth/register", body = obj("email" to email, "password" to "password-123", "name" to email.substringBefore('@')))
+                .second
+                .s("token")
+        val host = register("host@t.test")
+        val rider = register("rider@t.test")
+        val other = register("other@t.test")
+        val riderId = call(HttpMethod.Get, "/api/me", rider).second.s("id")
+        val otherId = call(HttpMethod.Get, "/api/me", other).second.s("id")
+        val trackId = call(HttpMethod.Post, "/api/tracks/import?name=Test%20Ring&city=Pune", host, File(data, "two_laps.json").readBytes()).second.s("id")
+        val sid = call(HttpMethod.Post, "/api/sessions", host, obj("trackId" to trackId, "title" to "Heat")).second.s("id")
+        call(HttpMethod.Post, "/api/sessions/$sid/riders", host, obj("email" to "rider@t.test"))
+        val trk = File(data, "two_laps.trk").readBytes()
+        val name = "2026-01-02_10-00-00_added"
+        val path = "/api/sessions/$sid/riders/$riderId/recording?name=$name"
+        suspend fun rider() =
+            call(HttpMethod.Get, "/api/sessions/$sid", host).second.o["riders"]!!.jsonArray.first { it.s("userId") == riderId }.o
+        suspend fun settle(): JsonObject {
+            repeat(120) {
+                val r = rider()
+                if (r.s("status") in setOf("processed", "failed")) return r
+                Thread.sleep(500)
+            }
+            return rider()
+        }
+        // only the host, only for a driver in the race
+        assertEquals(HttpStatusCode.Forbidden, call(HttpMethod.Put, path, rider, trk).first)
+        assertEquals(HttpStatusCode.NotFound, call(HttpMethod.Put, "/api/sessions/$sid/riders/$otherId/recording?name=$name", host, trk).first)
+        assertEquals(HttpStatusCode.BadRequest, call(HttpMethod.Put, "/api/sessions/$sid/riders/$riderId/recording?name=..", host, trk).first)
+        // a recording from another day is not this race's
+        assertEquals(HttpStatusCode.Accepted, call(HttpMethod.Put, path, host, trk).first)
+        val wrong = settle()
+        assertEquals("failed", wrong.s("status"), "$wrong")
+        assertTrue(wrong.s("error").contains("different time"))
+        // the race as it was when the recording was made: worked out, the rider's laps, on the rider's account
+        val began = call(HttpMethod.Get, "/api/recordings/$name", rider).second.s("startedAt")
+        db.exec("update sessions set created_at = ?::timestamptz - interval '5 minutes' where id = ?", began, java.util.UUID.fromString(sid))
+        assertEquals(HttpStatusCode.Accepted, call(HttpMethod.Put, path, host, trk).first)
+        val done = settle()
+        assertEquals("processed", done.s("status"), "$done")
+        assertEquals(47.48, done["bestLap"]!!.jsonPrimitive.double, 0.2)
+        assertEquals("host", done.s("addedBy"))
+        val mine = call(HttpMethod.Get, "/api/recordings", rider).second.jsonArray.single().o
+        assertEquals(name, mine.s("name"))
+        assertEquals("host", mine.s("addedBy"))
+        assertEquals(sid, mine.s("sessionId"))
+        assertEquals(HttpStatusCode.NotFound, call(HttpMethod.Get, "/api/recordings/$name", host).first) // not the host's
+        // the rider's own copy makes it theirs; then the host cannot replace it
+        assertEquals(HttpStatusCode.Accepted, call(HttpMethod.Put, "/api/recordings/$name?track=Test%20Ring", rider, trk).first)
+        assertTrue(call(HttpMethod.Get, "/api/recordings/$name", rider).second.o["addedBy"] is JsonNull)
+        assertEquals(HttpStatusCode.Conflict, call(HttpMethod.Put, path, host, trk).first)
+    }
 }

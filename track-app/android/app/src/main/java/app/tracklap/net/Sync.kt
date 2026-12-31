@@ -29,6 +29,10 @@ object Sync {
     var onAccount by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    /** Recordings someone else put on the account (the race's host), by whom. */
+    var addedBy by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+
     /** What sync is doing, for the home screen; null when there is nothing to say. */
     var note by mutableStateOf<String?>(null)
         private set
@@ -53,6 +57,7 @@ object Sync {
     private suspend fun run(c: Context, api: Api): Boolean {
         val there = api.recordings().objects().associateBy { it.getString("name") }
         onAccount = there.keys
+        addedBy = there.filterValues { !it.isNull("addedBy") }.mapValues { it.value.getString("addedBy") }
         val dir = RecorderService.sessions(c).apply { mkdirs() }
         val recording = RecorderService.status.recording
         val mine =

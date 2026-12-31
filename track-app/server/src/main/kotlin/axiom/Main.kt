@@ -128,7 +128,7 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
         ) ?: notFound("No such session.")
     fun riders(id: UUID) =
         db.rows(
-            "select r.user_id, u.name, r.kart, r.status, r.best_lap, r.laps, r.summary, r.error, r.joined_at from session_riders r join users u on u.id = r.user_id where r.session_id = ? order by r.best_lap nulls last, r.joined_at",
+            "select r.user_id, u.name, r.kart, r.status, r.best_lap, r.laps, r.summary, r.error, r.joined_at, (select a.name from recordings x join users a on a.id = x.added_by where x.session_id = r.session_id and x.user_id = r.user_id limit 1) as added_by from session_riders r join users u on u.id = r.user_id where r.session_id = ? order by r.best_lap nulls last, r.joined_at",
             id,
         )
     fun canSee(s: JsonObject, me: UUID) =
@@ -202,7 +202,7 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
     val recordings = Recordings(db, engine, c.data, c.trackCore, work, ::trackFile, ::process)
     recordings.catchUp() // a new engine: every recording worked out again
     // races too: laps from an older engine are worked out again from their recordings
-    for (r in db.rows("select session_id, user_id from session_riders where status in ('processed','failed')")) {
+    for (r in db.rows("select session_id, user_id from session_riders r where status in ('processed','failed') and not exists (select 1 from recordings x where x.session_id = r.session_id and x.user_id = r.user_id)")) { // those from a recording come back through it
         val sid = uuid(r.str("sessionId")); val uid = uuid(r.str("userId"))
         val f = File(dir(sid), "$uid.trk")
         val rep = File(dir(sid), "$uid.json")
@@ -492,6 +492,47 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                         HttpStatusCode.Accepted,
                     )
                 }
+                put("/sessions/{id}/riders/{user}/recording") { // the host adds a rider's recording for them: a flat phone, an old app
+                    val id = uuid(call.parameters["id"])
+                    val s = session(id)
+                    host(s, call.me())
+                    val rider = uuid(call.parameters["user"])
+                    val r =
+                        db.one("select r.status, u.name from session_riders r join users u on u.id = r.user_id where r.session_id = ? and r.user_id = ?", id, rider)
+                            ?: notFound("That driver is not in this race.")
+                    val name = recordings.name(call.request.queryParameters["name"])
+                    val added = db.one("select 1 from recordings where user_id = ? and session_id = ? and added_by is not null", rider, id) != null
+                    val own =
+                        db.one("select 1 from recordings where user_id = ? and (session_id = ? or name = ?) and added_by is null", rider, id, name) != null ||
+                            (r.str("status") in setOf("uploaded", "processed") && !added)
+                    if (own) throw ApiError(HttpStatusCode.Conflict, "${r.str("name")} already has their own recording for this race.")
+                    val f = recordings.file(rider, name)
+                    val tmp = File(f.parentFile, ".$name.part")
+                    call.receiveChannel().toInputStream().use { it.saveAtMost(tmp, c.maxRecording, "recording") }
+                    if (tmp.length() < 100) {
+                        tmp.delete()
+                        bad("The recording is empty.")
+                    }
+                    // one added recording per rider and race: a second one replaces the first
+                    for (old in db.rows("select name from recordings where user_id = ? and session_id = ? and added_by is not null and name <> ?", rider, id, name)) {
+                        db.exec("delete from recordings where user_id = ? and name = ?", rider, old.str("name"))
+                        recordings.file(rider, old.str("name")!!).delete()
+                        recordings.report(rider, old.str("name")!!).delete()
+                    }
+                    tmp.renameTo(f)
+                    db.exec(
+                        "insert into recordings(user_id, name, track_id, session_id, bytes, status, added_by) values (?, ?, ?, ?, ?, 'uploaded', ?) on conflict (user_id, name) do update set track_id = excluded.track_id, session_id = excluded.session_id, bytes = excluded.bytes, status = 'uploaded', engine = null, error = null, added_by = excluded.added_by",
+                        rider,
+                        name,
+                        uuid(s.str("trackId")),
+                        id,
+                        f.length(),
+                        call.me(),
+                    )
+                    db.exec("update session_riders set status = 'uploaded' where session_id = ? and user_id = ?", id, rider)
+                    recordings.process(rider, name)
+                    call.json(db.one("select name, status, bytes, best_lap from recordings where user_id = ? and name = ?", rider, name)!!, HttpStatusCode.Accepted)
+                }
                 get("/sessions/{id}/riders/{user}/report") {
                     val id = uuid(call.parameters["id"])
                     if (!canSee(session(id), call.me())) forbidden()
@@ -569,11 +610,12 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                     }
                     val have = db.one("select bytes, status from recordings where user_id = ? and name = ?", me, name)
                     if (have != null && have["bytes"]?.jsonPrimitive?.longOrNull == tmp.length() && f.exists()) {
-                        tmp.delete() // already here: nothing to do
+                        tmp.delete() // already here: nothing to do, but it is now the rider's own
+                        db.exec("update recordings set added_by = null where user_id = ? and name = ?", me, name)
                     } else {
                         tmp.renameTo(f)
                         db.exec(
-                            "insert into recordings(user_id, name, track_id, bytes, status) values (?, ?, ?, ?, 'uploaded') on conflict (user_id, name) do update set track_id = coalesce(excluded.track_id, recordings.track_id), bytes = excluded.bytes, status = 'uploaded', engine = null",
+                            "insert into recordings(user_id, name, track_id, bytes, status) values (?, ?, ?, ?, 'uploaded') on conflict (user_id, name) do update set track_id = coalesce(excluded.track_id, recordings.track_id), bytes = excluded.bytes, status = 'uploaded', engine = null, added_by = null", // your own copy replaces one the host added
                             me,
                             name,
                             track,
@@ -587,7 +629,7 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                     call.json(
                         JsonArray(
                             db.rows(
-                                "select r.name, r.status, r.bytes, r.best_lap, r.summary, r.started_at, r.ended_at, r.session_id, t.name as track_name, r.created_at from recordings r left join tracks t on t.id = r.track_id where r.user_id = ? order by r.name desc",
+                                "select r.name, r.status, r.bytes, r.best_lap, r.summary, r.started_at, r.ended_at, r.session_id, t.name as track_name, r.created_at, a.name as added_by from recordings r left join tracks t on t.id = r.track_id left join users a on a.id = r.added_by where r.user_id = ? order by r.name desc",
                                 call.me(),
                             )
                         )
@@ -597,7 +639,7 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                     val name = recordings.name(call.parameters["name"])
                     call.json(
                         db.one(
-                            "select r.name, r.status, r.bytes, r.best_lap, r.laps, r.summary, r.started_at, r.ended_at, r.session_id, r.error, t.name as track_name from recordings r left join tracks t on t.id = r.track_id where r.user_id = ? and r.name = ?",
+                            "select r.name, r.status, r.bytes, r.best_lap, r.laps, r.summary, r.started_at, r.ended_at, r.session_id, r.error, t.name as track_name, a.name as added_by from recordings r left join tracks t on t.id = r.track_id left join users a on a.id = r.added_by where r.user_id = ? and r.name = ?",
                             call.me(),
                             name,
                         ) ?: notFound()

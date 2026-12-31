@@ -59,8 +59,10 @@ fun SessionScreen(id: String, nav: NavHostController) {
                 }
                 if (j.optString("status") == "finished") {
                     item { Results(j, me, nav) }
+                    if (hosting) item { AddFor(j, riders, me) }
                 } else {
                     if (hosting) item { HostPanel(j, riders) }
+                    if (hosting) item { AddFor(j, riders, me) }
                     if (mine != null) item { RiderPanel(j, mine) } else if (!hosting) item { WatchPanel(j) }
                     // everyone sees everyone live: the drivers, the host, room-mates and whoever came to watch
                     item {
@@ -202,6 +204,80 @@ private fun HostPanel(j: JSONObject, riders: List<JSONObject>) {
             }
         } else QuietButton("Add a rider by email", Modifier.fillMaxWidth(), Icons.Rounded.PersonAdd) { adding = true }
         note?.let { Text(it, color = Ax.Rose, modifier = Modifier.padding(top = 8.dp)) }
+    }
+}
+
+/**
+ * The host's fix for a driver whose laps never arrived (a flat phone, an old app, never signed in): pick their recording file, and it
+ * goes onto their account as their laps in this race. A driver's own upload always wins over it.
+ */
+@Composable
+private fun AddFor(j: JSONObject, riders: List<JSONObject>, me: String) {
+    val ctx = LocalContext.current
+    val api = Api.get(ctx)
+    val scope = rememberCoroutineScope()
+    val id = j.getString("id")
+    val missing =
+        riders.filter { r ->
+            r.optString("userId") != me &&
+                (r.optString("status") in setOf("joined", "ready", "driving", "failed") || !r.isNull("addedBy") && r.optString("status") != "uploaded")
+        }
+    if (missing.isEmpty()) return
+    var forWho by remember { mutableStateOf<JSONObject?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    val pick =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val r = forWho
+            if (uri == null || r == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                busy = r.optString("userId")
+                note = null
+                runCatching {
+                        val shown =
+                            ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                                if (it.moveToFirst()) it.getString(0) else null
+                            } ?: "recording.trk"
+                        val name = shown.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9_.-]"), "_").trimStart('.').take(80).ifEmpty { "recording" }
+                        val f = java.io.File(ctx.cacheDir, "$name.trk")
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            ctx.contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
+                        }
+                        try {
+                            api.addRiderRecording(id, r.getString("userId"), f)
+                        } finally {
+                            f.delete()
+                        }
+                    }
+                    .onSuccess { note = "Added for ${r.optString("name")}: their laps appear in a minute" }
+                    .onFailure { note = it.message ?: "That did not work" }
+                busy = null
+            }
+        }
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Overline("Laps missing?")
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "If a driver's phone could not send their laps, add their recording (.trk) here. It goes onto their account as their laps in this race.",
+            color = Ax.Fog,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(Modifier.height(10.dp))
+        missing.forEach { r ->
+            QuietButton(
+                if (busy == r.optString("userId")) "Sending ${r.optString("name")}'s recording…"
+                else if (!r.isNull("addedBy")) "Replace ${r.optString("name")}'s recording"
+                else "Add recording for ${r.optString("name")}",
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                Icons.Rounded.UploadFile,
+            ) {
+                if (busy == null) {
+                    forWho = r
+                    pick.launch(arrayOf("*/*"))
+                }
+            }
+        }
+        note?.let { Text(it, color = Ax.Fog, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp)) }
     }
 }
 
@@ -413,9 +489,11 @@ private fun RiderRow(r: JSONObject, i: Int) {
                         when (r.optString("status")) {
                             "joined" -> "Joined"
                             "driving" -> "Driving"
-                            "uploaded" -> "Uploading laps"
-                            "processed" -> "${r.optJSONArray("laps")?.length() ?: 0} laps"
-                            "failed" -> "Recording unreadable"
+                            "uploaded" -> "Working out laps"
+                            "processed" ->
+                                "${r.optJSONArray("laps")?.length() ?: 0} laps" +
+                                    (r.optString("addedBy").takeIf { !r.isNull("addedBy") && it.isNotEmpty() }?.let { " · added by $it" } ?: "")
+                            "failed" -> r.optString("error").takeIf { !r.isNull("error") && it.isNotEmpty() } ?: "Recording unreadable"
                             else -> r.optString("status")
                         }
                 },

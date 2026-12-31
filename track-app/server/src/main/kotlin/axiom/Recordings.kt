@@ -43,8 +43,9 @@ class Recordings(
     /** Work out [name] for [user] in the background: laps, summary, and the race it belongs to. */
     fun process(user: UUID, name: String) =
         work.execute {
-            val row = db.one("select track_id from recordings where user_id = ? and name = ?", user, name) ?: return@execute
+            val row = db.one("select track_id, session_id from recordings where user_id = ? and name = ?", user, name) ?: return@execute
             val track = row.str("trackId")?.let(UUID::fromString)
+            val pinned = row.str("sessionId")?.let(UUID::fromString) // the race it was added to, or found for, before
             if (track == null) {
                 db.exec("update recordings set status = 'stored', engine = ? where user_id = ? and name = ?", version, user, name)
                 return@execute
@@ -67,7 +68,7 @@ class Recordings(
                         user,
                         name,
                     )
-                    link(user, name, track, start, end)
+                    link(user, name, track, start, end, pinned)
                 }
                 .onFailure { e ->
                     db.exec(
@@ -77,6 +78,13 @@ class Recordings(
                         user,
                         name,
                     )
+                    if (pinned != null) // the race shows why, and the host can add another
+                        db.exec(
+                            "update session_riders set status = 'failed', error = ? where session_id = ? and user_id = ? and status = 'uploaded'",
+                            e.message ?: "failed",
+                            pinned,
+                            user,
+                        )
                 }
         }
 
@@ -92,19 +100,28 @@ class Recordings(
 
     /**
      * A recording made during a race you were driving in, at its track, is your recording for that race (if none was uploaded to it): the
-     * race's results then need no upload tap.
+     * race's results then need no upload tap. One already given its race (by the host, or found before) stays with it, if it was made
+     * while that race ran.
      */
-    private fun link(user: UUID, name: String, track: UUID, start: Instant?, end: Instant?) {
+    private fun link(user: UUID, name: String, track: UUID, start: Instant?, end: Instant?, pinned: UUID?) {
         if (start == null || end == null) return
         val s =
-            db.one(
-                "select s.id from sessions s join session_riders r on r.session_id = s.id and r.user_id = ? where s.track_id = ? and r.status in ('joined','ready','driving','failed') and coalesce(s.started_at, s.created_at) < ? and coalesce(s.ended_at, now()) > ? and coalesce(s.started_at, s.created_at) > ? order by s.created_at desc limit 1",
-                user,
-                track,
-                end,
-                start,
-                start.minusSeconds(12 * 3600), // a race left open for days takes no later recordings
-            ) ?: return
+            if (pinned != null)
+                db.one(
+                    "select s.id from sessions s where s.id = ? and coalesce(s.started_at, s.created_at) - interval '30 minutes' < ? and coalesce(s.ended_at, now()) > ?",
+                    pinned,
+                    end,
+                    start,
+                ) ?: throw IllegalArgumentException("This recording was made at a different time from the race.")
+            else
+                db.one(
+                    "select s.id from sessions s join session_riders r on r.session_id = s.id and r.user_id = ? where s.track_id = ? and r.status in ('joined','ready','driving','failed') and coalesce(s.started_at, s.created_at) < ? and coalesce(s.ended_at, now()) > ? and coalesce(s.started_at, s.created_at) > ? order by s.created_at desc limit 1",
+                    user,
+                    track,
+                    end,
+                    start,
+                    start.minusSeconds(12 * 3600), // a race left open for days takes no later recordings
+                ) ?: return
         val id = UUID.fromString(s.str("id"))
         val to = File(data, "sessions/$id/$user.trk").apply { parentFile.mkdirs() }
         file(user, name).copyTo(to, overwrite = true)

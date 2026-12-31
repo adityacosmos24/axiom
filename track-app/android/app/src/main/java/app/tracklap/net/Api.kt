@@ -176,6 +176,10 @@ class Api(context: Context) {
     suspend fun uploadRecording(f: File, track: String?) =
         obj("PUT", "/api/recordings/${q(f.nameWithoutExtension)}" + (track?.let { "?track=${q(it)}" } ?: ""), f)
 
+    /** The host's upload of [user]'s recording [f] for race [id]: it goes onto their account, as their laps in this race. */
+    suspend fun addRiderRecording(id: String, user: String, f: File) =
+        obj("PUT", "/api/sessions/$id/riders/$user/recording?name=${q(f.nameWithoutExtension)}", f)
+
     suspend fun deleteRecording(name: String) = call("DELETE", "/api/recordings/${q(name)}")
 
     /** A recording from your account to [to], written whole or not at all. */
