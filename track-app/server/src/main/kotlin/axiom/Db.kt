@@ -113,6 +113,11 @@ class Db(url: String, user: String, password: String) {
               status text not null default 'joined' check (status in ('joined','ready','driving','uploaded','processed','failed')),
               best_lap double precision, laps jsonb, summary jsonb, error text, joined_at timestamptz not null default now(), primary key (session_id, user_id));
             create index if not exists sessions_track on sessions(track_id, created_at desc);
+            create table if not exists recordings (
+              user_id uuid not null references users(id) on delete cascade, name text not null, track_id uuid references tracks(id),
+              session_id uuid references sessions(id) on delete set null, bytes bigint not null default 0,
+              status text not null default 'uploaded', engine text, best_lap double precision, laps jsonb, summary jsonb, error text,
+              started_at timestamptz, ended_at timestamptz, created_at timestamptz not null default now(), primary key (user_id, name));
             create table if not exists session_watchers (
               session_id uuid references sessions(id) on delete cascade, user_id uuid references users(id), joined_at timestamptz not null default now(), primary key (session_id, user_id));
         """

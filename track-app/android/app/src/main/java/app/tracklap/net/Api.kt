@@ -168,6 +168,37 @@ class Api(context: Context) {
 
     suspend fun report(id: String, user: String) = obj("GET", "/api/sessions/$id/riders/$user/report")
 
+    // --- recordings: every one kept on your account, with its telemetry ---
+
+    suspend fun recordings() = arr("/api/recordings")
+
+    /** Upload [f] (once: the server ignores the same file again), timed on the track named [track]. */
+    suspend fun uploadRecording(f: File, track: String?) =
+        obj("PUT", "/api/recordings/${q(f.nameWithoutExtension)}" + (track?.let { "?track=${q(it)}" } ?: ""), f)
+
+    suspend fun deleteRecording(name: String) = call("DELETE", "/api/recordings/${q(name)}")
+
+    /** A recording from your account to [to], written whole or not at all. */
+    suspend fun downloadRecording(name: String, to: File) =
+        withContext(Dispatchers.IO) {
+            val c =
+                (URL("$server/api/recordings/${q(name)}/file").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 60000
+                    token?.let { setRequestProperty("Authorization", "Bearer $it") }
+                }
+            try {
+                if (c.responseCode !in 200..299) throw ApiException(c.responseCode, "The server said ${c.responseCode}.")
+                val part = File(to.path + ".part")
+                c.inputStream.use { i -> part.outputStream().use { i.copyTo(it) } }
+                if (!part.renameTo(to)) throw ApiException(0, "Could not save $name.")
+            } catch (e: java.io.IOException) {
+                throw ApiException(0, "Can't reach Axiom. Check your internet connection.")
+            } finally {
+                c.disconnect()
+            }
+        }
+
     suspend fun rooms() = arr("/api/rooms")
 
     suspend fun room(id: String) = obj("GET", "/api/rooms/$id")

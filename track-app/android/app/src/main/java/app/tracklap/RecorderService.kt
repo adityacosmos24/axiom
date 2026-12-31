@@ -281,6 +281,9 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
         live.end()
         if (wake.isHeld) wake.release()
         status = Status(problem = problem)
+        // the recording is closed: save it to the account (signed in), which also puts it in the race it was made in
+        val c = applicationContext
+        android.os.Handler(mainLooper).postDelayed({ app.tracklap.net.Sync.now(c) }, 3000)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

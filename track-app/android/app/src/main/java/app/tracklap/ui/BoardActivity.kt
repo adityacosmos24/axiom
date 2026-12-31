@@ -377,7 +377,7 @@ private fun ProfilePage(me: Board.Driver?, onBack: () -> Unit, onSave: (String, 
     var c by remember { mutableIntStateOf(me?.colour ?: 0) }
     Frame(if (me == null) "Your driver profile" else "Edit profile", onBack) {
         Text(
-            "This is how you appear on your friends' leaderboards. Signed in, it is saved to your Axiom account; otherwise it stays on this phone.",
+            "This is how you appear on your friends' leaderboards. Signed in, it and every recording are saved to your Axiom account; otherwise they stay on this phone.",
             color = Ax.Fog,
         )
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {

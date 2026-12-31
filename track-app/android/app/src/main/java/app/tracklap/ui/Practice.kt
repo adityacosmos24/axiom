@@ -262,6 +262,8 @@ private fun PracticeHome(onOpen: (File, File) -> Unit, onLive: () -> Unit, onBoa
     }
     // load, then work out laps for recordings that have none yet, newest first, one at a time
     LaunchedEffect(tick, status.recording) {
+        // signed in: recordings up to the account, and any the phone lacks back down
+        if (!status.recording) app.tracklap.net.Sync.now(ctx) { tick++ }
         withContext(Dispatchers.IO) {
             maps = TrackMap.all(ctx)
             recs = Sessions.all(ctx)
@@ -363,6 +365,7 @@ private fun PracticeHome(onOpen: (File, File) -> Unit, onLive: () -> Unit, onBoa
             Text("Recordings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
             Text("${recs.size}", color = Ax.Fog, style = MaterialTheme.typography.titleMedium)
         }
+        app.tracklap.net.Sync.note?.let { Text(it, color = Ax.Fog, style = MaterialTheme.typography.bodyMedium) }
         if (loaded && recs.isEmpty())
             Panel { Empty(Icons.Rounded.Sensors, "No recordings yet", "Tap the big button, put the phone in a zipped chest pocket and drive.") }
         recs.forEachIndexed { i, f ->
@@ -407,6 +410,7 @@ private fun PracticeHome(onOpen: (File, File) -> Unit, onLive: () -> Unit, onBoa
                 QuietButton("Delete", Modifier.fillMaxWidth(), Icons.Rounded.DeleteOutline, tint = Ax.Rose) {
                     menu = null
                     Sessions.delete(f)
+                    app.tracklap.net.Sync.delete(ctx, f.nameWithoutExtension) // and from your account, so it does not come back
                     tick++
                 }
             }
@@ -620,6 +624,10 @@ private fun RecordingCard(f: File, s: Sessions.Summary?, working: Boolean, live:
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(Sessions.nice(f), style = MaterialTheme.typography.titleMedium)
+                    if (f.nameWithoutExtension in app.tracklap.net.Sync.onAccount) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Rounded.CloudDone, "Saved to your account", tint = Ax.Mint.copy(alpha = .8f), modifier = Modifier.size(16.dp))
+                    }
                     if (Board.isDemo(f)) {
                         Spacer(Modifier.width(8.dp))
                         Pill("Demo · kqubit", Ax.Sky)

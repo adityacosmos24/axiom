@@ -99,7 +99,8 @@ class FlowTest {
             call(HttpMethod.Post, "/api/tracks/import?name=x", owner, "nonsense".toByteArray()).second.s("error").contains("No track found")
         )
         val trackId = track.s("id")
-        assertEquals(1, call(HttpMethod.Get, "/api/tracks", a).second.jsonArray.size)
+        // the imported track, next to the surveyed ones every server has (Aruani Grid)
+        assertEquals(1, call(HttpMethod.Get, "/api/tracks", a).second.jsonArray.count { it.jsonObject["name"]?.jsonPrimitive?.content == "Test Ring" })
 
         // session, joined by code and by email
         val (_, s) = call(HttpMethod.Post, "/api/sessions", owner, obj("trackId" to trackId, "title" to "Heat 1"))
@@ -227,5 +228,48 @@ class FlowTest {
         val h = Passwords.hash("secret-pass")
         assertTrue(Passwords.check("secret-pass", h))
         assertFalse(Passwords.check("secret-pasS", h))
+    }
+
+    @Test
+    fun everyRecordingIsKeptWorkedOutAndGivenBack() = testApplication {
+        val db = db()
+        application { axiom(config(), db) }
+        suspend fun register(email: String) =
+            call(HttpMethod.Post, "/api/auth/register", body = obj("email" to email, "password" to "password-123", "name" to "r"))
+                .second
+                .s("token")
+        val a = register("rec-a@t.test")
+        val b = register("rec-b@t.test")
+        assertEquals(HttpStatusCode.Created, call(HttpMethod.Post, "/api/tracks/import?name=Test%20Ring&city=Pune", a, File(data, "two_laps.json").readBytes()).first)
+        val trk = File(data, "two_laps.trk").readBytes()
+        val name = "2026-01-02_10-00-00_test"
+        // uploaded once, with its track by name; again changes nothing
+        val (st, up) = call(HttpMethod.Put, "/api/recordings/$name?track=Test%20Ring", a, trk)
+        assertEquals(HttpStatusCode.Accepted, st, "$up")
+        assertEquals(trk.size.toLong(), up.o["bytes"]!!.jsonPrimitive.long)
+        var row: JsonObject = JsonObject(emptyMap())
+        repeat(120) {
+            row = call(HttpMethod.Get, "/api/recordings/$name", a).second.o
+            if (row.s("status") in setOf("processed", "failed")) return@repeat
+            Thread.sleep(500)
+        }
+        assertEquals("processed", row.s("status"), "$row")
+        assertEquals(47.48, row["bestLap"]!!.jsonPrimitive.double, 0.2)
+        assertEquals("Test Ring", row.s("trackName"))
+        assertEquals(HttpStatusCode.Accepted, call(HttpMethod.Put, "/api/recordings/$name?track=Test%20Ring", a, trk).first)
+        assertEquals("processed", call(HttpMethod.Get, "/api/recordings/$name", a).second.s("status")) // not worked out again
+        // listed; the whole telemetry and the file itself come back
+        assertEquals(listOf(name), call(HttpMethod.Get, "/api/recordings", a).second.jsonArray.map { it.s("name") })
+        assertTrue(call(HttpMethod.Get, "/api/recordings/$name/report", a).second.o["trace"] != null)
+        val back = client.get("/api/recordings/$name/file") { header(HttpHeaders.Authorization, "Bearer $a") }.readRawBytes()
+        assertContentEquals(trk, back)
+        // only yours; names stay names
+        assertEquals(HttpStatusCode.NotFound, call(HttpMethod.Get, "/api/recordings/$name", b).first)
+        assertEquals(0, call(HttpMethod.Get, "/api/recordings", b).second.jsonArray.size)
+        assertEquals(HttpStatusCode.BadRequest, call(HttpMethod.Put, "/api/recordings/..%2Fx", a, trk).first)
+        assertEquals(HttpStatusCode.Unauthorized, call(HttpMethod.Get, "/api/recordings").first)
+        // deleted
+        assertEquals(HttpStatusCode.OK, call(HttpMethod.Delete, "/api/recordings/$name", a).first)
+        assertEquals(HttpStatusCode.NotFound, call(HttpMethod.Get, "/api/recordings/$name", a).first)
     }
 }

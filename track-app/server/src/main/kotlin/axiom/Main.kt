@@ -73,6 +73,7 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
     db.migrate()
     c.data.mkdirs()
     val engine = Engine(c.trackCore)
+    val engineVersion = Recordings.fingerprint(c.trackCore)
     val weather = Weather(c.weatherUrl)
     val work = Executors.newFixedThreadPool(2)
     val coach = Coach()
@@ -170,18 +171,13 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                     val s = session(session)
                     val report = engine.process(rec, trackFile(uuid(s.str("trackId"))))
                     File(dir(session), "$rider.json").writeText(report.toString())
+                    File(dir(session), "$rider.engine").writeText(engineVersion)
                     val laps = report["laps"]!!.jsonArray
-                    val best = laps.mapNotNull { it.jsonObject["time"]?.jsonPrimitive?.doubleOrNull }.minOrNull()
-                    val sp = report["trace"]!!.jsonObject["speed"]!!.jsonArray.map { it.jsonPrimitive.double }
-                    val summary = buildJsonObject {
-                        put("top_kmh", (sp.maxOrNull() ?: 0.0) * 3.6)
-                        put("laps", laps.size)
-                        put("tips", report["tips"] ?: JsonArray(emptyList()))
-                        put("quality", report["quality"] ?: JsonNull)
-                        put("ideal", Insight.ideal(report))
-                        put("kerbs", Insight.kerbs(report))
-                        put("best_corners", Insight.bestCorners(report))
-                    }
+                    val best =
+                        laps.filter { it.jsonObject["pit"]?.jsonPrimitive?.booleanOrNull != true }
+                            .mapNotNull { it.jsonObject["time"]?.jsonPrimitive?.doubleOrNull }
+                            .minOrNull() // a pit lap is never the best
+                    val summary = Recordings.summary(report)
                     db.exec(
                         "update session_riders set status = 'processed', best_lap = ?, laps = ?, summary = ?, error = null where session_id = ? and user_id = ?",
                         best,
@@ -203,6 +199,19 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
         }
 
     Seed(db, engine, weather, c, ::process).let { if (c.seed) it.run() else it.tracks() } // the surveyed tracks always; test accounts only when seeding
+    val recordings = Recordings(db, engine, c.data, c.trackCore, work, ::trackFile, ::process)
+    recordings.catchUp() // a new engine: every recording worked out again
+    // races too: laps from an older engine are worked out again from their recordings
+    for (r in db.rows("select session_id, user_id from session_riders where status in ('processed','failed')")) {
+        val sid = uuid(r.str("sessionId")); val uid = uuid(r.str("userId"))
+        val f = File(dir(sid), "$uid.trk")
+        val rep = File(dir(sid), "$uid.json")
+        val stamp = File(dir(sid), "$uid.engine")
+        if (f.exists() && (!rep.exists() || !stamp.exists() || stamp.readText() != engineVersion)) {
+            stamp.writeText(engineVersion)
+            process(sid, uid, f)
+        }
+    }
 
     routing {
         get("/") { call.respondText("Axiom server") }
@@ -544,6 +553,72 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                         )
                     }
                     call.respondFile(f)
+                }
+
+                // --- recordings: every one a rider makes, kept with its telemetry; the phone syncs them ---
+                put("/recordings/{name}") {
+                    val name = recordings.name(call.parameters["name"])
+                    val me = call.me()
+                    val track = recordings.track(call.request.queryParameters["track"])
+                    val f = recordings.file(me, name)
+                    val tmp = File(f.parentFile, ".$name.part")
+                    call.receiveChannel().toInputStream().use { it.saveAtMost(tmp, c.maxRecording, "recording") }
+                    if (tmp.length() < 100) {
+                        tmp.delete()
+                        bad("The recording is empty.")
+                    }
+                    val have = db.one("select bytes, status from recordings where user_id = ? and name = ?", me, name)
+                    if (have != null && have["bytes"]?.jsonPrimitive?.longOrNull == tmp.length() && f.exists()) {
+                        tmp.delete() // already here: nothing to do
+                    } else {
+                        tmp.renameTo(f)
+                        db.exec(
+                            "insert into recordings(user_id, name, track_id, bytes, status) values (?, ?, ?, ?, 'uploaded') on conflict (user_id, name) do update set track_id = coalesce(excluded.track_id, recordings.track_id), bytes = excluded.bytes, status = 'uploaded', engine = null",
+                            me,
+                            name,
+                            track,
+                            f.length(),
+                        )
+                        recordings.process(me, name)
+                    }
+                    call.json(db.one("select name, status, bytes, best_lap, track_id from recordings where user_id = ? and name = ?", me, name)!!, HttpStatusCode.Accepted)
+                }
+                get("/recordings") {
+                    call.json(
+                        JsonArray(
+                            db.rows(
+                                "select r.name, r.status, r.bytes, r.best_lap, r.summary, r.started_at, r.ended_at, r.session_id, t.name as track_name, r.created_at from recordings r left join tracks t on t.id = r.track_id where r.user_id = ? order by r.name desc",
+                                call.me(),
+                            )
+                        )
+                    )
+                }
+                get("/recordings/{name}") {
+                    val name = recordings.name(call.parameters["name"])
+                    call.json(
+                        db.one(
+                            "select r.name, r.status, r.bytes, r.best_lap, r.laps, r.summary, r.started_at, r.ended_at, r.session_id, r.error, t.name as track_name from recordings r left join tracks t on t.id = r.track_id where r.user_id = ? and r.name = ?",
+                            call.me(),
+                            name,
+                        ) ?: notFound()
+                    )
+                }
+                get("/recordings/{name}/report") { // the whole telemetry: every lap, sector, speed, brake and throttle, the line
+                    val f = recordings.report(call.me(), recordings.name(call.parameters["name"]))
+                    if (!f.exists()) notFound("Not worked out yet.")
+                    call.respondFile(f)
+                }
+                get("/recordings/{name}/file") { // the recording itself, for a new phone
+                    val f = recordings.file(call.me(), recordings.name(call.parameters["name"]))
+                    if (!f.exists()) notFound()
+                    call.respondFile(f)
+                }
+                delete("/recordings/{name}") {
+                    val name = recordings.name(call.parameters["name"])
+                    db.exec("delete from recordings where user_id = ? and name = ?", call.me(), name)
+                    recordings.file(call.me(), name).delete()
+                    recordings.report(call.me(), name).delete()
+                    call.json(buildJsonObject { put("ok", true) })
                 }
 
                 // --- rooms: friends who compete over many sessions ---
