@@ -31,26 +31,33 @@ import kotlinx.coroutines.delay
 
 /** Axiom's colours: deep ink, cool greys, and one warm accent for what matters most. */
 object Ax {
-    val Ink = Color(0xFF0B0E13)
-    val Carbon = Color(0xFF12161D)
-    val Slate = Color(0xFF1A2029)
-    val Raised = Color(0xFF212833)
-    val Line = Color(0x24FFFFFF)
-    /** Frosted glass: a see-through fill that lets the aurora behind it glow through. */
-    val Glass = Color(0x14FFFFFF)
-    val GlassFill = Brush.verticalGradient(listOf(Color(0x1FFFFFFF), Color(0x0AFFFFFF)))
-    val GlassEdge = Brush.verticalGradient(listOf(Color(0x40FFFFFF), Color(0x0FFFFFFF)))
-    val Violet = Color(0xFF8B5CF6)
-    val Mist = Color(0xFFECEFF4)
-    val Fog = Color(0xFF8C96A5)
-    val Dim = Color(0xFF5D6675)
-    val Ember = Color(0xFFFF5F2E)
-    val Amber = Color(0xFFFFB547)
-    val Mint = Color(0xFF34D399)
-    val Rose = Color(0xFFFB7185)
-    val Sky = Color(0xFF60A5FA)
-    val Glow = Brush.linearGradient(listOf(Ember, Amber))
-    val racer = listOf(Color(0xFFFF6A3D), Color(0xFF4FB3FF), Color(0xFF3DDC97), Color(0xFFF5C84B), Color(0xFFC08CFF), Color(0xFFFF5C8A))
+    // team colours: midnight navy into black into racing red, with the yellow and the blue as accents
+    val Navy = Color(0xFF0B1541)
+    val Black = Color(0xFF05060E)
+    val Wine = Color(0xFF3B0716)
+    val Ink = Color(0xFF070A1C)
+    val Carbon = Color(0xFF0D1330)
+    val Slate = Color(0xFF151D44)
+    val Raised = Color(0xFF1E2858)
+    val Line = Color(0x26C9D3FF)
+    /** Frosted glass: a see-through fill that lets the gradient behind it glow through. */
+    val Glass = Color(0x14C9D3FF)
+    val GlassFill = Brush.verticalGradient(listOf(Color(0x22B8C6FF), Color(0x0AB8C6FF)))
+    val GlassEdge = Brush.verticalGradient(listOf(Color(0x44C9D3FF), Color(0x0FC9D3FF)))
+    val Violet = Color(0xFF2B4BCF)
+    val Mist = Color(0xFFF1F3FA)
+    val Fog = Color(0xFF97A1C4)
+    val Dim = Color(0xFF5E6894)
+    /** Racing red: the one primary colour. */
+    val Ember = Color(0xFFE4002B)
+    /** The yellow: highlights, bests, the leader. */
+    val Amber = Color(0xFFFFC906)
+    val Mint = Color(0xFF2FD68C)
+    val Rose = Color(0xFFFF4A6E)
+    /** The blue: information, the pit wall. */
+    val Sky = Color(0xFF3671C6)
+    val Glow = Brush.linearGradient(listOf(Ember, Color(0xFFFF3D2E)))
+    val racer = listOf(Color(0xFFE4002B), Color(0xFF4F8DF0), Color(0xFFFFC906), Color(0xFF2FD68C), Color(0xFFB98CFF), Color(0xFFFF7A45))
 }
 
 private val type =
@@ -338,20 +345,20 @@ fun Modifier.glow(color: Color = Ax.Ember, alpha: Float = .18f) = drawBehind {
 fun Modifier.glass(shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(22.dp)) =
     clip(shape).background(Ax.GlassFill).border(1.dp, Ax.GlassEdge, shape)
 
-/** The backdrop every screen sits on: deep ink with slow-drifting ember, violet and sky glows for the glass to catch. */
+/** The backdrop every screen sits on: midnight navy at the top, black through the middle, racing red at the bottom, with slow-drifting glows for the glass to catch. */
 @Composable
 fun Aurora(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val drift by rememberInfiniteTransition(label = "aurora").animateFloat(0f, 1f, infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Reverse), label = "d")
     Box(
         modifier.fillMaxSize().drawBehind {
-            drawRect(Ax.Ink)
+            drawRect(Brush.verticalGradient(0f to Ax.Navy, .48f to Ax.Black, 1f to Ax.Wine))
             val w = size.width
             val h = size.height
             fun blob(c: Color, a: Float, x: Float, y: Float, r: Float) =
                 drawCircle(Brush.radialGradient(listOf(c.copy(alpha = a), Color.Transparent), Offset(x, y), r), r, Offset(x, y))
-            blob(Ax.Ember, .30f, w * (.95f - .15f * drift), h * (.04f + .05f * drift), w * .85f)
-            blob(Ax.Violet, .22f, w * (.05f + .2f * drift), h * (.45f - .08f * drift), w * .9f)
-            blob(Ax.Sky, .16f, w * (.8f - .1f * drift), h * (.95f - .05f * drift), w * .95f)
+            blob(Ax.Violet, .30f, w * (.05f + .2f * drift), h * (.06f + .05f * drift), w * .95f)
+            blob(Ax.Ember, .26f, w * (.9f - .15f * drift), h * (.97f - .06f * drift), w * .95f)
+            blob(Ax.Amber, .06f, w * (.85f - .1f * drift), h * (.42f + .06f * drift), w * .5f)
         },
     ) {
         CompositionLocalProvider(LocalContentColor provides Ax.Mist, content = { content() })

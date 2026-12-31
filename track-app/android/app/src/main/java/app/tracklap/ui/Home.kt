@@ -35,198 +35,6 @@ import app.tracklap.net.objects
 import app.tracklap.net.text
 import org.json.JSONObject
 
-private data class Tab(val label: String, val icon: ImageVector)
-
-@Composable
-private fun Tabs(tabs: List<Tab>, content: @Composable (Int) -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    Scaffold(
-        containerColor = Color.Transparent,
-        bottomBar = {
-            NavigationBar(containerColor = Ax.Ink.copy(alpha = .55f), tonalElevation = 0.dp) {
-                tabs.forEachIndexed { i, t ->
-                    NavigationBarItem(
-                        tab == i,
-                        { tab = i },
-                        { Icon(t.icon, null) },
-                        label = { Text(t.label, style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp)) },
-                        colors =
-                            NavigationBarItemDefaults.colors(
-                                selectedIconColor = Ax.Ember,
-                                selectedTextColor = Ax.Mist,
-                                indicatorColor = Ax.Ember.copy(alpha = .14f),
-                                unselectedIconColor = Ax.Fog,
-                                unselectedTextColor = Ax.Fog,
-                            ),
-                    )
-                }
-            }
-        },
-    ) { pad ->
-        Box(Modifier.padding(bottom = pad.calculateBottomPadding())) {
-            AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") { content(it) }
-        }
-    } // screens handle the status bar themselves
-}
-
-/** Racing, for everyone signed in: join or start a race, watch one live, rooms of friends, tracks. */
-@Composable
-fun RaceHome(nav: NavHostController) =
-    Tabs(
-        listOf(
-            Tab("Race", Icons.Rounded.SportsScore),
-            Tab("Races", Icons.Rounded.Timer),
-            Tab("Rooms", Icons.Rounded.Groups),
-            Tab("Tracks", Icons.Rounded.Route),
-        )
-    ) {
-        when (it) {
-            0 -> RiderToday(nav)
-            1 -> SessionsTab(nav)
-            2 -> RoomsTab(nav)
-            else -> TracksTab(nav)
-        }
-    }
-
-@Composable
-private fun Header(nav: NavHostController, subtitle: String) {
-    val me = Api.get(LocalContext.current).me
-    Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val ctx = LocalContext.current
-        IconButton({ openHome(ctx) }, Modifier.offset(x = (-8).dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Home") }
-        Column(Modifier.weight(1f)) {
-            Text(
-                "${greeting()}, ${me?.name?.substringBefore(' ') ?: ""}",
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Ax.Fog)
-        }
-        IconButton({ nav.navigate("settings") }) { Avatar(me?.name ?: "?", size = 36.dp) }
-    }
-}
-
-/** The big, warm card for the one thing most people came to do. */
-@Composable
-private fun Hero(icon: ImageVector, title: String, body: String, action: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(26.dp)
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(shape)
-            .background(Ax.GlassFill)
-            .glow(alpha = .3f)
-            .border(1.dp, Ax.Ember.copy(alpha = .25f), shape)
-            .clickable(onClick = onClick)
-            .padding(22.dp)
-    ) {
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Ax.Glow), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(28.dp))
-        }
-        Spacer(Modifier.height(18.dp))
-        Text(title, style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(4.dp))
-        Text(body, color = Ax.Fog)
-        Spacer(Modifier.height(18.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(action, style = MaterialTheme.typography.labelLarge, color = Ax.Amber)
-            Spacer(Modifier.width(6.dp))
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = Ax.Amber, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-@Composable
-private fun Tile(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    Panel(modifier, onClick) {
-        Icon(icon, null, tint = Ax.Ember)
-        Spacer(Modifier.height(12.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(2.dp))
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = Ax.Fog, minLines = 2)
-    }
-
-@Composable
-private fun RiderToday(nav: NavHostController) {
-    val ctx = LocalContext.current
-    val api = Api.get(ctx)
-    val sessions = load(every = 5000) { api.sessions().objects() }
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Header(nav, "Race with friends") }
-        item {
-            Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                Appear(0) {
-                    Hero(
-                        Icons.Rounded.QrCodeScanner,
-                        "Join a race",
-                        "Scan the race's QR code. Your laps stream live to everyone, and the results and replay come after.",
-                        "Scan code",
-                    ) {
-                        nav.navigate("scan?watch=false")
-                    }
-                }
-            }
-        }
-        item {
-            Row(Modifier.padding(horizontal = 20.dp).height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Tile(Icons.Rounded.Flag, "Start a race", "Drive in it, or run it from the pit wall", Modifier.weight(1f).fillMaxHeight()) {
-                    nav.navigate("new-session?room=")
-                }
-                Tile(Icons.Rounded.Visibility, "Watch a race", "Scan its code: every lap live", Modifier.weight(1f).fillMaxHeight()) {
-                    nav.navigate("scan?watch=true")
-                }
-            }
-        }
-        val list = sessions.value.orEmpty()
-        val last = list.firstOrNull { it.text("status") == "finished" }
-        val live = list.filter { it.text("status") != "finished" }
-        if (live.isNotEmpty()) {
-            item { SectionTitle("Live now · tap to watch") }
-            itemsIndexed(live) { i, s -> Appear(i) { SessionRow(s) { nav.navigate("session/${s.getString("id")}") } } }
-        }
-        if (last != null)
-            item {
-                SectionTitle("Your last session")
-                Box(Modifier.padding(horizontal = 20.dp)) {
-                    Appear(3) { LastSession(last) { nav.navigate("session/${last.getString("id")}") } }
-                }
-            }
-        if (sessions.value?.isEmpty() == true)
-            item { Empty(Icons.Rounded.SportsMotorsports, "No races yet", "Scan a friend's code, or start one and show yours.") }
-    }
-}
-
-@Composable
-private fun LastSession(s: JSONObject, onClick: () -> Unit) =
-    Panel(onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TrackShape(s.getString("trackId"), size = 64.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(s.getString("title"), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "${s.getString("trackName")} · ${ago(s.text("createdAt"))}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Ax.Fog,
-                )
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Row {
-            Stat("Your best", lap(s.num("myBest")), Modifier.weight(1f), Ax.Amber)
-            Stat("Riders", "${s.optInt("riders")}", Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.ViewInAr, null, tint = Ax.Ember, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Results and 3D replay", color = Ax.Mist, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-
 @Composable
 fun SectionTitle(text: String, action: (@Composable () -> Unit)? = null) =
     Row(
@@ -270,19 +78,20 @@ fun SessionRow(s: JSONObject, onClick: () -> Unit) {
     }
 }
 
+/** Every race you have been in, hosted, watched or were invited to. */
 @Composable
-private fun SessionsTab(nav: NavHostController) {
+fun SessionsTab(nav: NavHostController) {
     val api = Api.get(LocalContext.current)
     val l = load(every = 8000) { api.sessions().objects() }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { TopBar("Races") }
+        item { TopBar("All races", { nav.popBackStack() }) }
         item {
             Loaded(l) { list ->
                 if (list.isEmpty())
                     Empty(
                         Icons.Rounded.Timer,
                         "Nothing here yet",
-                        "Races you start, join or watch appear here, and your rooms' races too.",
+                        "Races you create, join or watch appear here.",
                     )
             }
         }
@@ -334,12 +143,12 @@ fun TrackPicker(tracks: List<JSONObject>, onDismiss: () -> Unit, onAdd: () -> Un
     }
 
 @Composable
-private fun TracksTab(nav: NavHostController) {
+fun TracksTab(nav: NavHostController) {
     val api = Api.get(LocalContext.current)
     val l = load { api.tracks().objects() }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            TopBar("Tracks") {
+            TopBar("Tracks", { nav.popBackStack() }) {
                 TextButton({ nav.navigate("import") }) {
                     Icon(Icons.Rounded.Add, null, tint = Ax.Ember)
                     Spacer(Modifier.width(4.dp))

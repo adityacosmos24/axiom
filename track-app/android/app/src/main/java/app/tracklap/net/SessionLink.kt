@@ -37,6 +37,7 @@ object SessionLink {
             .putLong("since", System.currentTimeMillis())
             .apply()
         Log.i("SessionLink", "ready for $session at $trackName")
+        follow(c)
     }
 
     /** Called by the live timer when something changes. */
@@ -72,6 +73,44 @@ object SessionLink {
         Api.get(c).upload(s, f)
         clear(c)
         return "Uploaded ${"%.1f".format(f.length() / 1e6)} MB. Your results are being worked out."
+    }
+
+    private var following: Job? = null
+
+    /** What following the race last did, for the race screen; null when there is nothing to say. */
+    @Volatile var note: String? = null
+        private set
+
+    /**
+     * While this phone is on a race's grid, it follows the race by itself: recording from the moment the host starts it, and stopping
+     * and uploading the laps when the host ends it. Nothing to tap with a phone zipped in a pocket.
+     */
+    fun follow(c: Context) {
+        val app = c.applicationContext
+        if (current(app) == null || following?.isActive == true) return
+        following =
+            scope.launch {
+                var started = false
+                while (isActive) {
+                    val s = current(app) ?: break
+                    val st = runCatching { Api.get(app).session(s).optString("status") }.getOrNull()
+                    if (st == "live" && !started) {
+                        started = true
+                        if (!RecorderService.status.recording) RecorderService.send(app, RecorderService.START)
+                        note = "The race is on: recording"
+                    }
+                    if (st == "finished") {
+                        val r = runCatching { finish(app) }
+                        if (r.isSuccess) {
+                            note = r.getOrNull()
+                            clear(app) // also when nothing was recorded: the race is over
+                            break
+                        }
+                        note = "Couldn't upload yet: trying again"
+                    }
+                    delay(if (st == null) 6000 else 3000)
+                }
+            }
     }
 
     fun clear(c: Context) {

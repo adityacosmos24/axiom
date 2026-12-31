@@ -9,6 +9,8 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -38,9 +40,10 @@ import org.json.JSONObject
 fun SessionScreen(id: String, nav: NavHostController) {
     val ctx = LocalContext.current
     val api = Api.get(ctx)
-    val s = load(id, every = 3000) { api.session(id) }
+    val s = load(id, every = 2500) { api.session(id) }
+    LaunchedEffect(id) { SessionLink.follow(ctx) } // this phone, if it is on the grid, follows the race by itself
     Column(Modifier.fillMaxSize()) {
-        TopBar(s.value?.optString("title") ?: "Session", { nav.popBackStack() }) {
+        TopBar(s.value?.optString("title") ?: "Race", { nav.popBackStack() }) {
             s.value?.let { StatusPill(it.optString("status")) }
             Spacer(Modifier.width(12.dp))
         }
@@ -49,40 +52,57 @@ fun SessionScreen(id: String, nav: NavHostController) {
             val hosting = j.optString("hostId") == me
             val riders = j.getJSONArray("riders").objects()
             val mine = riders.firstOrNull { it.optString("userId") == me }
+            val status = j.optString("status")
             LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
                 item {
                     Text(
-                        "${j.optString("trackName")} · ${if (j.optString("kind") == "friends") "with friends" else "hosted by ${j.optString("hostName")}"}",
+                        "${j.optString("trackName")} · created by ${if (hosting) "you" else j.optString("hostName")}",
                         color = Ax.Fog,
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
                 }
-                if (j.optString("status") == "finished") {
-                    item { Results(j, me, nav) }
-                    if (hosting) item { AddFor(j, riders, me) }
-                } else {
-                    if (hosting) item { HostPanel(j, riders) }
-                    if (hosting) item { AddFor(j, riders, me) }
-                    if (mine != null) item { RiderPanel(j, mine) } else if (!hosting) item { WatchPanel(j) }
-                    // everyone sees everyone live: the drivers, the host, room-mates and whoever came to watch
-                    item {
-                        SectionTitle(
-                            "Live timing",
-                            { Text("${riders.size} driver${if (riders.size == 1) "" else "s"}", color = Ax.Fog, modifier = Modifier.padding(end = 8.dp)) },
+                item {
+                    Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+                        Steps(
+                            when (status) {
+                                "open" -> 0
+                                "live" -> 1
+                                else -> 2
+                            },
+                            listOf("On the grid", "Racing", "Results"),
                         )
                     }
-                    item { PitWall(j) }
-                    val watching = j.optJSONArray("watchers")?.objects().orEmpty()
-                    if (watching.isNotEmpty())
+                }
+                when (status) {
+                    "open" -> {
+                        if (mine != null) item { ReadyPanel(j, mine) { s.reload() } } else if (!hosting) item { WatchPanel(j) }
+                        item { Grid(j, riders, me, hosting) { s.reload() } }
+                        if (hosting) item { StartPanel(j, riders) { s.reload() } }
+                    }
+                    "live" -> {
+                        if (mine != null) item { DrivingPanel(j, mine) } else if (!hosting) item { WatchPanel(j) }
                         item {
-                            Text(
-                                "Watching: " + watching.joinToString { it.optString("name") },
-                                color = Ax.Fog,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                            SectionTitle(
+                                "Live timing",
+                                { Text("${riders.size} driver${if (riders.size == 1) "" else "s"}", color = Ax.Fog, modifier = Modifier.padding(end = 8.dp)) },
                             )
                         }
+                        item { PitWall(j) }
+                        if (hosting) item { EndPanel(j) { s.reload() } }
+                    }
+                    else -> item { Results(j, me, nav) }
                 }
+                if (hosting && status != "open") item { AddFor(j, riders, me) }
+                val watching = j.optJSONArray("watchers")?.objects().orEmpty()
+                if (watching.isNotEmpty())
+                    item {
+                        Text(
+                            "Watching: " + watching.joinToString { it.optString("name") },
+                            color = Ax.Fog,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        )
+                    }
             }
         }
     }
@@ -115,95 +135,6 @@ private fun WatchPanel(j: JSONObject) {
             }
         }
         err?.let { Text(it, color = Ax.Rose, modifier = Modifier.padding(top = 8.dp)) }
-    }
-}
-
-/** The organiser's view: a code everyone can scan, then the controls to run it. */
-@Composable
-private fun HostPanel(j: JSONObject, riders: List<JSONObject>) {
-    val ctx = LocalContext.current
-    val api = Api.get(ctx)
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var adding by remember { mutableStateOf(false) }
-    var email by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf<String?>(null) }
-    val open = j.optString("status") == "open"
-    val id = j.getString("id")
-    Column(Modifier.padding(20.dp)) {
-        AnimatedVisibility(open) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(Ax.GlassFill)
-                    .glow(alpha = .25f)
-                    .border(1.dp, Ax.Line, RoundedCornerShape(28.dp))
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Overline("Scan to join", Ax.Amber)
-                Spacer(Modifier.height(16.dp))
-                Box(Modifier.size(230.dp).clip(RoundedCornerShape(24.dp)).background(Color.White).padding(18.dp)) {
-                    QrCode(j.getString("joinUrl"), Modifier.fillMaxSize())
-                }
-                Spacer(Modifier.height(18.dp))
-                Text("or enter code", color = Ax.Fog, style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    j.getString("code").chunked(3).joinToString("  "),
-                    style = MaterialTheme.typography.displaySmall.merge(Tabular).copy(letterSpacing = 6.sp),
-                    color = Ax.Mist,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Friends open Axiom, tap Race, then Join a race to drive or Watch a race for the pit wall.",
-                    color = Ax.Fog,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        when (j.optString("status")) {
-            "open" ->
-                PrimaryButton(
-                    if (riders.isEmpty()) "Start without riders"
-                    else "Start the session · ${riders.size} rider${if (riders.size == 1) "" else "s"}",
-                    Modifier.fillMaxWidth(),
-                    Icons.Rounded.Flag,
-                    busy,
-                ) {
-                    scope.launch {
-                        busy = true
-                        runCatching { api.start(id) }
-                        busy = false
-                    }
-                }
-            "live" ->
-                PrimaryButton("End the session", Modifier.fillMaxWidth(), Icons.Rounded.SportsScore, busy) {
-                    scope.launch {
-                        busy = true
-                        runCatching { api.end(id) }
-                        busy = false
-                    }
-                }
-        }
-        Spacer(Modifier.height(10.dp))
-        if (adding) {
-            Field(email, { email = it }, "Rider's email", icon = Icons.Rounded.AlternateEmail)
-            Spacer(Modifier.height(8.dp))
-            QuietButton("Add rider", Modifier.fillMaxWidth()) {
-                scope.launch {
-                    runCatching { api.addRider(id, email.trim()) }
-                        .onSuccess {
-                            email = ""
-                            adding = false
-                            note = null
-                        }
-                        .onFailure { note = it.message }
-                }
-            }
-        } else QuietButton("Add a rider by email", Modifier.fillMaxWidth(), Icons.Rounded.PersonAdd) { adding = true }
-        note?.let { Text(it, color = Ax.Rose, modifier = Modifier.padding(top = 8.dp)) }
     }
 }
 
@@ -281,12 +212,40 @@ private fun AddFor(j: JSONObject, riders: List<JSONObject>, me: String) {
     }
 }
 
-/** The rider's view: one clear next step at a time. */
+/** Arms this phone for race [j]: precise location, the race's track timed, the recorder waiting; then [after]. */
 @Composable
-private fun RiderPanel(j: JSONObject, mine: JSONObject) {
+private fun rememberArm(j: JSONObject, onError: (String?) -> Unit, after: suspend () -> Unit): () -> Unit {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val id = j.getString("id")
+    val perms =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
+            if (got[Manifest.permission.ACCESS_FINE_LOCATION] == true)
+                scope.launch {
+                    runCatching {
+                            SessionLink.prepare(ctx, j.getString("id"), j.getString("trackId"), j.getString("trackName"))
+                            RecorderService.send(ctx, RecorderService.READY)
+                            after()
+                        }
+                        .onSuccess { onError(null) }
+                        .onFailure { onError(it.message) }
+                }
+            else onError("Lap times need your precise location.")
+        }
+    return {
+        perms.launch(
+            buildList {
+                    add(Manifest.permission.ACCESS_FINE_LOCATION)
+                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                .toTypedArray()
+        )
+    }
+}
+
+/** This phone's recorder, four times a second. */
+@Composable
+private fun recorder(): app.tracklap.Status {
     var status by remember { mutableStateOf(RecorderService.status) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -294,109 +253,353 @@ private fun RiderPanel(j: JSONObject, mine: JSONObject) {
             delay(250)
         }
     }
-    val linked = SessionLink.current(ctx) == id && status.on
+    return status
+}
+
+/** On the grid, before the start: tap ready once, and the phone does the rest. */
+@Composable
+private fun ReadyPanel(j: JSONObject, mine: JSONObject, onChange: () -> Unit) {
+    val ctx = LocalContext.current
+    val api = Api.get(ctx)
+    val scope = rememberCoroutineScope()
+    val id = j.getString("id")
+    val status = recorder()
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
-    val uploaded = mine.optString("status") in setOf("uploaded", "processed", "failed")
-    val perms =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
-            if (got[Manifest.permission.ACCESS_FINE_LOCATION] == true)
-                scope.launch {
-                    busy = true
-                    runCatching {
-                            SessionLink.prepare(ctx, id, j.getString("trackId"), j.getString("trackName"))
-                            RecorderService.send(ctx, RecorderService.READY)
-                        }
-                        .onFailure { note = it.message }
-                    busy = false
-                }
-            else note = "Lap times need your precise location."
+    val armed = SessionLink.current(ctx) == id && status.on
+    val ready = mine.optString("status") == "ready"
+    val arm =
+        rememberArm(j, { note = it; busy = false }) {
+            api.ready(id, true)
+            busy = false
+            onChange()
         }
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Steps(
-            when {
-                uploaded -> 3
-                linked && status.recording -> 2
-                linked -> 1
-                else -> 0
-            }
-        )
-        Spacer(Modifier.height(16.dp))
-        AnimatedContent(
-            when {
-                uploaded -> "done"
-                linked -> "drive"
-                else -> "ready"
-            },
-            transitionSpec = { (fadeIn(tween(300)) + slideInVertically { it / 6 }) togetherWith fadeOut(tween(200)) },
-            label = "step",
-        ) { step ->
-            when (step) {
-                "ready" ->
-                    Panel {
-                        Text("Get ready to drive", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Zip your phone into a tight chest pocket. Recording starts by itself when you move, and lap times and turn calls come through your earphones.",
-                            color = Ax.Fog,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        PrimaryButton("Get ready", Modifier.fillMaxWidth(), Icons.Rounded.PlayArrow, busy) {
-                            perms.launch(
-                                buildList {
-                                        add(Manifest.permission.ACCESS_FINE_LOCATION)
-                                        add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                    .toTypedArray()
-                            )
+    Column(Modifier.padding(horizontal = 20.dp)) {
+        AnimatedContent(ready && armed, transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) }, label = "ready") { on ->
+            if (on)
+                Panel(Modifier.glow(Ax.Mint, .18f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.CheckCircle, null, tint = Ax.Mint, modifier = Modifier.size(30.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("You're ready", style = MaterialTheme.typography.titleLarge)
+                            Text("Waiting for ${j.optString("hostName")} to start the race.", color = Ax.Fog)
                         }
                     }
-                "drive" ->
-                    LiveCard(status) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Phone in a zipped chest pocket, earphones in. It starts recording when the race starts and uploads your laps when it ends.",
+                        color = Ax.Fog,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    QuietButton("Not ready", Modifier.fillMaxWidth(), Icons.Rounded.Undo) {
                         scope.launch {
-                            busy = true
-                            note = runCatching { SessionLink.finish(ctx) }.getOrElse { it.message }
-                            busy = false
+                            runCatching { api.ready(id, false) }.onFailure { note = it.message }
+                            SessionLink.clear(ctx)
+                            RecorderService.send(ctx, RecorderService.STOP)
+                            onChange()
                         }
                     }
-                else ->
-                    Panel {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (mine.optString("status") == "processed") Icon(Icons.Rounded.CheckCircle, null, tint = Ax.Mint)
-                            else CircularProgressIndicator(Modifier.size(22.dp), color = Ax.Ember, strokeWidth = 2.5.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    when (mine.optString("status")) {
-                                        "processed" -> "Your laps are ready"
-                                        "failed" -> "We couldn't read that recording"
-                                        else -> "Working out your laps"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Text(
-                                    when (mine.optString("status")) {
-                                        "processed" -> "Best ${lap(mine.num("bestLap"))}. Full results when the session ends."
-                                        "failed" -> mine.optString("error")
-                                        else -> "Every sensor, every lap. Usually under a minute."
-                                    },
-                                    color = Ax.Fog,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                        }
+                }
+            else
+                Panel {
+                    Text(if (ready) "Arm this phone" else "Get ready", style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (ready) "You're on the grid as ready, but this phone isn't armed yet. Tap to arm it."
+                        else "When you're in the kart: tap I'm ready. Your phone records from the start and uploads your laps at the end, by itself.",
+                        color = Ax.Fog,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    PrimaryButton("I'm ready", Modifier.fillMaxWidth(), Icons.Rounded.Flag, busy) {
+                        busy = true
+                        arm()
                     }
+                    if (j.optString("hostId") != mine.optString("userId"))
+                        TextButton(
+                            {
+                                scope.launch {
+                                    runCatching { api.leave(id, mine.getString("userId")) }.onFailure { note = it.message }
+                                    onChange()
+                                }
+                            },
+                            Modifier.align(Alignment.CenterHorizontally),
+                        ) {
+                            Text("Leave this race", color = Ax.Fog)
+                        }
+                }
+        }
+        note?.let { Text(it, color = Ax.Rose, modifier = Modifier.padding(top = 8.dp)) }
+    }
+}
+
+/** Who's on the grid, and who's ready. */
+@Composable
+private fun Grid(j: JSONObject, riders: List<JSONObject>, me: String, hosting: Boolean, onChange: () -> Unit) {
+    val api = Api.get(LocalContext.current)
+    val scope = rememberCoroutineScope()
+    val ready = riders.count { it.optString("status") == "ready" }
+    SectionTitle(
+        "On the grid",
+        { Text("$ready of ${riders.size} ready", color = if (riders.isNotEmpty() && ready == riders.size) Ax.Mint else Ax.Fog, modifier = Modifier.padding(end = 8.dp)) },
+    )
+    if (riders.isEmpty())
+        Text("Nobody yet. Invite your friends below.", color = Ax.Fog, modifier = Modifier.padding(horizontal = 20.dp))
+    riders.forEachIndexed { i, r ->
+        val on = r.optString("status") == "ready"
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(r.optString("name"), Ax.racer[i % Ax.racer.size], 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(r.optString("name") + if (r.optString("userId") == me) " (you)" else "", style = MaterialTheme.typography.titleMedium)
+                if (r.optString("userId") == j.optString("hostId")) Text("Created the race", color = Ax.Fog, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (on) Pill("READY", Ax.Mint, dot = true) else Pill("NOT READY", Ax.Dim)
+            if (hosting && r.optString("userId") != me)
+                IconButton({
+                    scope.launch {
+                        runCatching { api.leave(j.getString("id"), r.getString("userId")) }
+                        onChange()
+                    }
+                }) {
+                    Icon(Icons.Rounded.Close, "Take ${r.optString("name")} off the grid", tint = Ax.Dim, modifier = Modifier.size(18.dp))
+                }
+        }
+    }
+}
+
+/** The race's creator, before the start: invite friends, share the code, and start once everyone is ready. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StartPanel(j: JSONObject, riders: List<JSONObject>, onChange: () -> Unit) {
+    val ctx = LocalContext.current
+    val api = Api.get(ctx)
+    val scope = rememberCoroutineScope()
+    val id = j.getString("id")
+    var inviting by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf(false) }
+    var anyway by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val waiting = riders.count { it.optString("status") != "ready" }
+    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            QuietButton("Invite friends", Modifier.weight(1f), Icons.Rounded.PersonAdd) { inviting = true }
+            QuietButton(if (code) "Hide code" else "Join code", Modifier.weight(1f), Icons.Rounded.QrCode2) { code = !code }
+        }
+        AnimatedVisibility(code) { JoinCode(j) }
+        Spacer(Modifier.height(4.dp))
+        PrimaryButton(
+            when {
+                riders.isEmpty() -> "Invite someone to start"
+                waiting == 0 -> "Start the race"
+                else -> "Waiting for $waiting driver${if (waiting == 1) "" else "s"}"
+            },
+            Modifier.fillMaxWidth(),
+            Icons.Rounded.SportsScore,
+            busy,
+            enabled = riders.isNotEmpty() && waiting == 0,
+        ) {
+            scope.launch {
+                busy = true
+                runCatching { api.start(id) }.onFailure { note = it.message }
+                busy = false
+                onChange()
             }
         }
-        note?.let { Text(it, color = Ax.Fog, modifier = Modifier.padding(top = 10.dp)) }
+        if (riders.isNotEmpty() && waiting > 0)
+            TextButton({ anyway = true }, Modifier.align(Alignment.CenterHorizontally)) { Text("Start without them", color = Ax.Fog) }
+        note?.let { Text(it, color = Ax.Rose) }
+    }
+    if (anyway)
+        AlertDialog(
+            { anyway = false },
+            confirmButton = {
+                TextButton({
+                    anyway = false
+                    scope.launch {
+                        runCatching { api.start(id) }.onFailure { note = it.message }
+                        onChange()
+                    }
+                }) { Text("Start", color = Ax.Ember) }
+            },
+            dismissButton = { TextButton({ anyway = false }) { Text("Wait", color = Ax.Fog) } },
+            title = { Text("Start without everyone?") },
+            text = { Text("$waiting driver${if (waiting == 1) " isn't" else "s aren't"} ready. Their phones won't record until they tap ready.") },
+            containerColor = Ax.Slate,
+        )
+    if (inviting) {
+        val friends = load { api.friends().objects() }
+        var chosen by remember { mutableStateOf(setOf<String>()) }
+        var email by remember { mutableStateOf("") }
+        val taken = riders.map { it.optString("userId") }.toSet()
+        ModalBottomSheet({ inviting = false }, containerColor = Ax.Slate.copy(alpha = .97f)) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Invite friends", style = MaterialTheme.typography.headlineMedium)
+                Loaded(friends) { f ->
+                    if (f.isEmpty()) Text("No friends yet: add them on your dashboard, or by email here.", color = Ax.Fog)
+                    else FriendPicker(f, taken, chosen) { chosen = if (it in chosen) chosen - it else chosen + it }
+                }
+                PrimaryButton(
+                    if (chosen.isEmpty()) "Pick friends" else "Invite ${chosen.size}",
+                    Modifier.fillMaxWidth(),
+                    Icons.Rounded.PersonAdd,
+                    enabled = chosen.isNotEmpty(),
+                ) {
+                    scope.launch {
+                        runCatching { api.invite(id, chosen.toList()) }.onFailure { note = it.message }
+                        inviting = false
+                        onChange()
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Overline("Someone else")
+                Field(email, { email = it }, "Their email", icon = Icons.Rounded.AlternateEmail)
+                QuietButton("Invite by email", Modifier.fillMaxWidth()) {
+                    scope.launch {
+                        runCatching { api.addRider(id, email.trim()) }
+                            .onSuccess {
+                                inviting = false
+                                onChange()
+                            }
+                            .onFailure { note = it.message }
+                    }
+                }
+                note?.let { Text(it, color = Ax.Rose) }
+            }
+        }
+    }
+}
+
+/** The QR code and the code: for anyone not yet a friend. */
+@Composable
+private fun JoinCode(j: JSONObject) =
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(Ax.GlassFill)
+            .glow(alpha = .25f)
+            .border(1.dp, Ax.Line, RoundedCornerShape(28.dp))
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Overline("Scan to join", Ax.Amber)
+        Spacer(Modifier.height(16.dp))
+        Box(Modifier.size(210.dp).clip(RoundedCornerShape(24.dp)).background(Color.White).padding(16.dp)) {
+            QrCode(j.getString("joinUrl"), Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("or enter code", color = Ax.Fog, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            j.getString("code").chunked(3).joinToString("  "),
+            style = MaterialTheme.typography.displaySmall.merge(Tabular).copy(letterSpacing = 6.sp),
+            color = Ax.Mist,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text("On their dashboard: Join with a code.", color = Ax.Fog, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    }
+
+/** The race is on: this driver's lap clock, or how their laps are coming along. */
+@Composable
+private fun DrivingPanel(j: JSONObject, mine: JSONObject) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val id = j.getString("id")
+    val status = recorder()
+    var note by remember { mutableStateOf<String?>(null) }
+    val linked = SessionLink.current(ctx) == id && status.on
+    val done = mine.optString("status") in setOf("uploaded", "processed", "failed")
+    val arm = rememberArm(j, { note = it }) { RecorderService.send(ctx, RecorderService.START) }
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+        when {
+            linked ->
+                LiveCard(status) {
+                    scope.launch { note = runCatching { SessionLink.finish(ctx) }.getOrElse { it.message } }
+                }
+            done -> LapsComing(mine)
+            else ->
+                Panel {
+                    Text("This phone isn't recording", style = MaterialTheme.typography.titleLarge)
+                    Text("Driving now? Start it and your laps go on the board with everyone's.", color = Ax.Fog)
+                    Spacer(Modifier.height(14.dp))
+                    PrimaryButton("Start recording", Modifier.fillMaxWidth(), Icons.Rounded.FiberManualRecord) { arm() }
+                }
+        }
+        (note ?: SessionLink.note)?.let { Text(it, color = Ax.Fog, modifier = Modifier.padding(top = 10.dp)) }
     }
 }
 
 @Composable
-private fun Steps(at: Int) =
+private fun LapsComing(mine: JSONObject) =
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (mine.optString("status") == "processed") Icon(Icons.Rounded.CheckCircle, null, tint = Ax.Mint)
+            else CircularProgressIndicator(Modifier.size(22.dp), color = Ax.Ember, strokeWidth = 2.5.dp)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    when (mine.optString("status")) {
+                        "processed" -> "Your laps are in"
+                        "failed" -> "We couldn't read that recording"
+                        else -> "Working out your laps"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    when (mine.optString("status")) {
+                        "processed" -> "Best ${lap(mine.num("bestLap"))}. The leaderboard is up when the race ends."
+                        "failed" -> mine.optString("error")
+                        else -> "Every sensor, every lap. Usually under a minute."
+                    },
+                    color = Ax.Fog,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+
+/** The race's creator, while it runs: one button ends it for everyone. */
+@Composable
+private fun EndPanel(j: JSONObject, onChange: () -> Unit) {
+    val api = Api.get(LocalContext.current)
+    val scope = rememberCoroutineScope()
+    var ask by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.padding(20.dp)) {
+        PrimaryButton("End the race", Modifier.fillMaxWidth(), Icons.Rounded.SportsScore, busy) { ask = true }
+        Text(
+            "Every phone stops recording and uploads its laps by itself; the leaderboard follows for everyone.",
+            color = Ax.Fog,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+    if (ask)
+        AlertDialog(
+            { ask = false },
+            confirmButton = {
+                TextButton({
+                    ask = false
+                    scope.launch {
+                        busy = true
+                        runCatching { api.end(j.getString("id")) }
+                        busy = false
+                        onChange()
+                    }
+                }) { Text("End it", color = Ax.Ember) }
+            },
+            dismissButton = { TextButton({ ask = false }) { Text("Keep racing", color = Ax.Fog) } },
+            title = { Text("End the race?") },
+            text = { Text("Make sure everyone is back in the pits.") },
+            containerColor = Ax.Slate,
+        )
+}
+
+@Composable
+private fun Steps(at: Int, labels: List<String>) =
     Row(verticalAlignment = Alignment.CenterVertically) {
-        listOf("Joined", "Ready", "Driving", "Results").forEachIndexed { i, label ->
+        labels.forEachIndexed { i, label ->
             val on = i <= at
             val c by animateColorAsState(if (on) Ax.Ember else Ax.Raised, tween(400), label = "c")
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -406,7 +609,7 @@ private fun Steps(at: Int) =
                 Spacer(Modifier.height(4.dp))
                 Text(label, style = MaterialTheme.typography.labelMedium.copy(letterSpacing = .4.sp), color = if (on) Ax.Mist else Ax.Dim)
             }
-            if (i < 3)
+            if (i < labels.size - 1)
                 Box(
                     Modifier.weight(1f)
                         .padding(horizontal = 4.dp)
@@ -521,7 +724,7 @@ private fun Results(j: JSONObject, me: String, nav: NavHostController) {
     val w = j.optJSONObject("weather")
     Column(Modifier.padding(20.dp)) {
         if (riders.isEmpty()) {
-            Empty(Icons.Rounded.HourglassTop, "Results are on the way", "They appear as riders upload their laps.")
+            Empty(Icons.Rounded.HourglassTop, "Results are on the way", "Each phone uploads its laps by itself. Usually a minute or two.")
             return@Column
         }
         Podium(riders.take(3))
@@ -553,9 +756,17 @@ private fun Results(j: JSONObject, me: String, nav: NavHostController) {
             YourSession(mine, riders, j.getString("id"))
         }
         Spacer(Modifier.height(24.dp))
-        Text("Everyone", style = MaterialTheme.typography.titleLarge)
+        Text("Leaderboard", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(6.dp))
         riders.forEachIndexed { i, r -> RiderRow(r, i) }
+        val coming = j.getJSONArray("riders").objects().filter { it.num("bestLap") == null }
+        if (coming.isNotEmpty())
+            Text(
+                "Still coming in: " + coming.joinToString { it.optString("name") },
+                color = Ax.Fog,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
     }
 }
 
@@ -781,12 +992,14 @@ fun NewSessionScreen(nav: NavHostController, room: String?) {
     val scope = rememberCoroutineScope()
     val tracks = load { api.tracks().objects() }
     var track by remember { mutableStateOf(pendingTrack.also { pendingTrack = null }) }
-    var title by remember { mutableStateOf("Laps with friends") }
+    var title by remember { mutableStateOf("Race with friends") }
+    val friends = load { api.friends().objects() }
+    var chosen by remember { mutableStateOf(setOf<String>()) }
     var driving by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Start a race", { nav.popBackStack() })
+        TopBar("Create a race", { nav.popBackStack() })
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(20.dp)) {
             item {
                 Field(title, { title = it }, "Name", icon = Icons.Rounded.Edit)
@@ -854,11 +1067,29 @@ fun NewSessionScreen(nav: NavHostController, room: String?) {
             }
         }
         Column(Modifier.padding(20.dp).navigationBarsPadding()) {
+            friends.value?.takeIf { it.isNotEmpty() }?.let { f ->
+                Overline("Invite friends")
+                Spacer(Modifier.height(8.dp))
+                Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                    FriendPicker(f, emptySet(), chosen) { chosen = if (it in chosen) chosen - it else chosen + it }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
             err?.let { Text(it, color = Ax.Rose, modifier = Modifier.padding(bottom = 8.dp)) }
-            PrimaryButton("Create and show the code", Modifier.fillMaxWidth(), Icons.Rounded.QrCode2, busy, enabled = track != null) {
+            PrimaryButton(
+                if (chosen.isEmpty()) "Create the race" else "Create and invite ${chosen.size}",
+                Modifier.fillMaxWidth(),
+                Icons.Rounded.Flag,
+                busy,
+                enabled = track != null,
+            ) {
                 scope.launch {
                     busy = true
-                    runCatching { api.createSession(track!!, title.ifBlank { "Session" }, room?.takeIf { it.isNotBlank() }, driving) }
+                    runCatching {
+                            api.createSession(track!!, title.ifBlank { "Race" }, room?.takeIf { it.isNotBlank() }, driving).also {
+                                if (chosen.isNotEmpty()) api.invite(it.getString("id"), chosen.toList())
+                            }
+                        }
                         .onSuccess { nav.navigate("session/${it.getString("id")}") { popUpTo("home") } }
                         .onFailure { err = it.message }
                     busy = false

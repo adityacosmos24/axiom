@@ -342,10 +342,10 @@ private fun PracticeHome(onOpen: (File, File) -> Unit, onLive: () -> Unit, onBoa
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         val signedIn = app.tracklap.net.Api.get(ctx).signedIn
-                        Text("Race with friends", style = MaterialTheme.typography.titleLarge)
+                        Text(if (signedIn) "Your dashboard" else "Race with friends", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            if (signedIn) "Rooms, races by QR code, and the live pit wall: every lap clock, speed and gap as it happens."
-                            else "Sign in to start or join races and watch your friends live from the pit wall.",
+                            if (signedIn) "Races with friends, live timing and every result."
+                            else "Create an account to race your friends: everyone's laps live, and one leaderboard at the end.",
                             color = Ax.Fog,
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -383,9 +383,8 @@ private fun PracticeHome(onOpen: (File, File) -> Unit, onLive: () -> Unit, onBoa
                 )
             }
         }
-        TextButton(onAccounts, Modifier.align(Alignment.CenterHorizontally)) {
-            Text("Accounts, track sessions and the 3D replay", color = Ax.Fog)
-        }
+        if (!app.tracklap.net.Api.get(ctx).signedIn)
+            TextButton(onAccounts, Modifier.align(Alignment.CenterHorizontally)) { Text("Sign in or create an account", color = Ax.Fog) }
     }
     pickFor?.let { f ->
         ChooseTrack(maps, { pickFor = null }) { m ->

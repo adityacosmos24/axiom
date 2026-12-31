@@ -28,7 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun WelcomeScreen(onStart: () -> Unit, onSignIn: () -> Unit) {
+fun WelcomeScreen(onCreate: () -> Unit, onSignIn: () -> Unit, onOffline: () -> Unit) {
     var step by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         delay(1300)
@@ -57,10 +57,11 @@ fun WelcomeScreen(onStart: () -> Unit, onSignIn: () -> Unit) {
             Spacer(Modifier.weight(1f))
             AnimatedVisibility(step >= 2, enter = fadeIn(tween(500)) + slideInVertically(tween(500)) { it / 2 }) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // one Axiom for everyone: practise, race with friends, watch from the pit wall; an account only adds the racing
-                    PrimaryButton("Get started", Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.ArrowForward) { onStart() }
-                    TextButton(onSignIn, Modifier.align(Alignment.CenterHorizontally)) {
-                        Text("I have an account · Sign in", color = Ax.Fog)
+                    // an account is your dashboard: races with friends, live timing, every result; practice works without one
+                    PrimaryButton("Create an account", Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.ArrowForward) { onCreate() }
+                    QuietButton("Sign in", Modifier.fillMaxWidth(), onClick = onSignIn)
+                    TextButton(onOffline, Modifier.align(Alignment.CenterHorizontally)) {
+                        Text("Practise offline, without an account", color = Ax.Fog)
                     }
                 }
             }
@@ -70,10 +71,10 @@ fun WelcomeScreen(onStart: () -> Unit, onSignIn: () -> Unit) {
 
 /** Sign in or create an account: one kind for everyone, to race with friends, watch them live and keep it all. */
 @Composable
-fun AuthScreen(onDone: () -> Unit, onBack: () -> Unit) {
+fun AuthScreen(startCreating: Boolean, onDone: () -> Unit, onBack: () -> Unit) {
     val api = Api.get(LocalContext.current)
     val scope = rememberCoroutineScope()
-    var create by remember { mutableStateOf(false) }
+    var create by remember { mutableStateOf(startCreating) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }

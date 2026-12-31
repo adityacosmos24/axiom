@@ -194,8 +194,8 @@ private fun LiveMap(m: TrackMap, cars: List<Triple<Car, JSONObject, Long>>) {
             }
             road.close()
         }
-        drawPath(road, Color(0xFF2A303A), style = Fill)
-        drawPath(road, Color(0x55AAB2BD), style = Stroke(1.dp.toPx()))
+        drawPath(road, Ax.Raised, style = Fill)
+        drawPath(road, Ax.Line, style = Stroke(1.dp.toPx()))
         val (a, b) = m.edge(0, m.half[0] + 2) to m.edge(0, -m.half[0] - 2)
         drawLine(Color.White, p(a.first, a.second), p(b.first, b.second), 3.dp.toPx(), StrokeCap.Round)
         for ((c, l, age) in cars) {
@@ -206,7 +206,7 @@ private fun LiveMap(m: TrackMap, cars: List<Triple<Car, JSONObject, Long>>) {
             val o = p(x, y)
             val r = 7.dp.toPx()
             if (!stale) drawCircle(c.colour.copy(alpha = .35f * (1 - pulse)), r * (1 + 1.6f * pulse), o)
-            drawCircle(Color(0xFF0B0D12), r + 2.dp.toPx(), o) // a ring of the surface, so touching dots stay apart
+            drawCircle(Ax.Ink, r + 2.dp.toPx(), o) // a ring of the surface, so touching dots stay apart
             drawCircle(if (stale) c.colour.copy(alpha = .35f) else c.colour, r, o)
         }
     }

@@ -382,7 +382,9 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                     call.json(
                         JsonArray(
                             db.rows(
-                                "select s.id, s.title, s.kind, s.status, s.code, s.created_at, s.ended_at, t.name as track_name, s.track_id, s.host_id = ? as hosting, (select count(*) from session_riders r where r.session_id = s.id) as riders, (select best_lap from session_riders r where r.session_id = s.id and r.user_id = ?) as my_best from sessions s join tracks t on t.id = s.track_id where s.host_id = ? or exists (select 1 from session_riders r where r.session_id = s.id and r.user_id = ?) or exists (select 1 from session_watchers w where w.session_id = s.id and w.user_id = ?) or exists (select 1 from room_members m where m.room_id = s.room_id and m.user_id = ?) order by s.created_at desc limit 100",
+                                "select s.id, s.title, s.kind, s.status, s.code, s.created_at, s.ended_at, t.name as track_name, s.track_id, s.host_id = ? as hosting, (select count(*) from session_riders r where r.session_id = s.id) as riders, (select best_lap from session_riders r where r.session_id = s.id and r.user_id = ?) as my_best, (select count(*) from session_riders r where r.session_id = s.id and r.status = 'ready') as ready, (select status from session_riders r where r.session_id = s.id and r.user_id = ?) as my_status, (select 1 + count(*) from session_riders a join session_riders b on b.session_id = a.session_id and b.user_id = ? where a.session_id = s.id and a.best_lap < b.best_lap) as my_place, u.name as host_name from sessions s join tracks t on t.id = s.track_id join users u on u.id = s.host_id where s.host_id = ? or exists (select 1 from session_riders r where r.session_id = s.id and r.user_id = ?) or exists (select 1 from session_watchers w where w.session_id = s.id and w.user_id = ?) or exists (select 1 from room_members m where m.room_id = s.room_id and m.user_id = ?) order by s.created_at desc limit 100",
+                                call.me(),
+                                call.me(),
                                 call.me(),
                                 call.me(),
                                 call.me(),
@@ -410,13 +412,49 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                     }
                     call.json(full(uuid(s.str("id")), call.me()))
                 }
-                post("/sessions/{id}/riders") { // the host adds someone by email
+                post("/sessions/{id}/riders") { // the host invites friends (userIds), or anyone by email
                     val id = uuid(call.parameters["id"])
-                    host(session(id), call.me())
-                    val u =
-                        db.one("select id from users where email = ?", call.body().need("email").lowercase())
-                            ?: notFound("Nobody has an Axiom account with that email.")
-                    db.exec("insert into session_riders(session_id, user_id) values (?, ?) on conflict do nothing", id, uuid(u.str("id")))
+                    val s = session(id)
+                    host(s, call.me())
+                    if (s.str("status") == "finished") bad("That race has ended.")
+                    val b = call.body()
+                    val ids =
+                        b["userIds"]?.jsonArray?.map { uuid(it.jsonPrimitive.content) }?.onEach {
+                            db.one("select 1 from friends where user_id = ? and friend_id = ?", call.me(), it) ?: forbidden("Only your friends can be invited by name.")
+                        }
+                            ?: listOf(
+                                uuid(
+                                    (db.one("select id from users where email = ?", b.need("email").lowercase())
+                                            ?: notFound("Nobody has an Axiom account with that email."))
+                                        .str("id")
+                                )
+                            )
+                    for (u in ids) db.exec("insert into session_riders(session_id, user_id) values (?, ?) on conflict do nothing", id, u)
+                    call.json(full(id, call.me()))
+                }
+                delete("/sessions/{id}/riders/{user}") { // the host takes someone off the grid, or a rider leaves, before the start
+                    val id = uuid(call.parameters["id"])
+                    val s = session(id)
+                    val u = uuid(call.parameters["user"])
+                    if (u != call.me()) host(s, call.me())
+                    if (s.str("status") != "open") bad("The race has started.")
+                    db.exec("delete from session_riders where session_id = ? and user_id = ?", id, u)
+                    call.json(buildJsonObject { put("ok", true) })
+                }
+                post("/sessions/{id}/ready") { // a driver on the grid: armed and waiting for the start, or not
+                    val id = uuid(call.parameters["id"])
+                    val s = session(id)
+                    if (s.str("status") == "finished") bad("That race has ended.")
+                    val ready = call.body()["ready"]?.jsonPrimitive?.booleanOrNull ?: true
+                    val n =
+                        db.exec(
+                            "update session_riders set status = ? where session_id = ? and user_id = ? and status in ('joined','ready')",
+                            if (ready) "ready" else "joined",
+                            id,
+                            call.me(),
+                        )
+                    if (n == 0 && db.one("select 1 from session_riders where session_id = ? and user_id = ?", id, call.me()) == null)
+                        forbidden("Join the race first.")
                     call.json(full(id, call.me()))
                 }
                 post("/sessions/{id}/start") {
@@ -660,6 +698,54 @@ fun Application.axiom(c: Config, db: Db = Db(c.dbUrl, c.dbUser, c.dbPassword), g
                     db.exec("delete from recordings where user_id = ? and name = ?", call.me(), name)
                     recordings.file(call.me(), name).delete()
                     recordings.report(call.me(), name).delete()
+                    call.json(buildJsonObject { put("ok", true) })
+                }
+
+                // --- friends: who you race with; added once, both ways ---
+                get("/friends") {
+                    call.json(
+                        JsonArray(
+                            db.rows(
+                                "select u.id, u.name, u.kart, u.colour, (select count(*) from session_riders a join session_riders b on b.session_id = a.session_id where a.user_id = f.user_id and b.user_id = u.id) as races from friends f join users u on u.id = f.friend_id where f.user_id = ? order by u.name",
+                                call.me(),
+                            )
+                        )
+                    )
+                }
+                get("/friends/suggestions") { // people you have raced with, not yet friends
+                    call.json(
+                        JsonArray(
+                            db.rows(
+                                "select u.id, u.name, u.kart, u.colour, count(*) as races from session_riders a join sessions s on s.id = a.session_id join session_riders b on b.session_id = a.session_id and b.user_id <> a.user_id join users u on u.id = b.user_id where a.user_id = ? and not exists (select 1 from friends f where f.user_id = a.user_id and f.friend_id = u.id) group by u.id order by races desc, u.name limit 20",
+                                call.me(),
+                            )
+                        )
+                    )
+                }
+                post("/friends") { // by email, or someone you have raced with
+                    val b = call.body()
+                    val them =
+                        b.str("userId")?.let { id ->
+                            uuid(id).also {
+                                db.one(
+                                    "select 1 from session_riders a join session_riders b on b.session_id = a.session_id where a.user_id = ? and b.user_id = ?",
+                                    call.me(),
+                                    it,
+                                ) ?: forbidden("Add them by email.")
+                            }
+                        }
+                            ?: uuid(
+                                (db.one("select id from users where email = ?", b.need("email").trim().lowercase())
+                                        ?: notFound("Nobody has an Axiom account with that email yet."))
+                                    .str("id")
+                            )
+                    if (them == call.me()) bad("That's you.")
+                    db.exec("insert into friends(user_id, friend_id) values (?, ?), (?, ?) on conflict do nothing", call.me(), them, them, call.me())
+                    call.json(db.one("select id, name, kart, colour from users where id = ?", them)!!, HttpStatusCode.Created)
+                }
+                delete("/friends/{id}") {
+                    val them = uuid(call.parameters["id"])
+                    db.exec("delete from friends where (user_id = ? and friend_id = ?) or (user_id = ? and friend_id = ?)", call.me(), them, them, call.me())
                     call.json(buildJsonObject { put("ok", true) })
                 }
 

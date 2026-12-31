@@ -119,6 +119,9 @@ class Db(url: String, user: String, password: String) {
               status text not null default 'uploaded', engine text, best_lap double precision, laps jsonb, summary jsonb, error text,
               started_at timestamptz, ended_at timestamptz, created_at timestamptz not null default now(), primary key (user_id, name));
             alter table recordings add column if not exists added_by uuid references users(id); -- the race's host, for a rider who could not upload
+            create table if not exists friends ( -- both ways: a row for each of the two
+              user_id uuid not null references users(id) on delete cascade, friend_id uuid not null references users(id) on delete cascade,
+              created_at timestamptz not null default now(), primary key (user_id, friend_id));
             create table if not exists session_watchers (
               session_id uuid references sessions(id) on delete cascade, user_id uuid references users(id), joined_at timestamptz not null default now(), primary key (session_id, user_id));
         """

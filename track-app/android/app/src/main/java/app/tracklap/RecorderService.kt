@@ -144,6 +144,7 @@ class RecorderService : Service(), SensorEventListener, LocationListener {
                 }
             }
         auto = AutoRecorder(file)
+        app.tracklap.net.SessionLink.follow(this) // on a race's grid: follow it again after Android restarted the app
         chunks = Chunks {
             auto.chunk(it)
             if (!surveying) live.chunk(SystemClock.elapsedRealtimeNanos() / 1e9, it)

@@ -329,4 +329,60 @@ class FlowTest {
         assertTrue(call(HttpMethod.Get, "/api/recordings/$name", rider).second.o["addedBy"] is JsonNull)
         assertEquals(HttpStatusCode.Conflict, call(HttpMethod.Put, path, host, trk).first)
     }
+
+    @Test
+    fun friendsAreInvitedGetReadyAndRaceTogether() = testApplication {
+        val db = db()
+        application { axiom(config(), db) }
+        suspend fun register(email: String) =
+            call(HttpMethod.Post, "/api/auth/register", body = obj("email" to email, "password" to "password-123", "name" to email.substringBefore('@')))
+                .second
+                .s("token")
+        val host = register("ana@t.test")
+        val bo = register("bo@t.test")
+        val cy = register("cy@t.test")
+        val boId = call(HttpMethod.Get, "/api/me", bo).second.s("id")
+        val cyId = call(HttpMethod.Get, "/api/me", cy).second.s("id")
+        // friends by email, both ways; not yourself, not nobody
+        assertEquals(HttpStatusCode.Created, call(HttpMethod.Post, "/api/friends", host, obj("email" to "BO@t.test")).first)
+        assertEquals(listOf("ana"), call(HttpMethod.Get, "/api/friends", bo).second.jsonArray.map { it.s("name") })
+        assertEquals(HttpStatusCode.BadRequest, call(HttpMethod.Post, "/api/friends", host, obj("email" to "ana@t.test")).first)
+        assertEquals(HttpStatusCode.NotFound, call(HttpMethod.Post, "/api/friends", host, obj("email" to "nobody@t.test")).first)
+        // a race: friends invited by name, strangers not
+        val trackId = call(HttpMethod.Post, "/api/tracks/import?name=Test%20Ring&city=Pune", host, File(data, "two_laps.json").readBytes()).second.s("id")
+        val sid = call(HttpMethod.Post, "/api/sessions", host, obj("trackId" to trackId, "title" to "Friday")).second.s("id")
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            call(HttpMethod.Post, "/api/sessions/$sid/riders", host, buildJsonObject { put("userIds", buildJsonArray { add(cyId) }) }).first,
+        )
+        call(HttpMethod.Post, "/api/sessions/$sid/riders", host, buildJsonObject { put("userIds", buildJsonArray { add(boId) }) })
+        // the invite is on bo's dashboard
+        val invite = call(HttpMethod.Get, "/api/sessions", bo).second.jsonArray.single().o
+        assertEquals("joined", invite.s("myStatus"))
+        assertEquals("ana", invite.s("hostName"))
+        assertEquals(0, invite["ready"]!!.jsonPrimitive.int)
+        // everyone ready; a stranger cannot be
+        call(HttpMethod.Post, "/api/sessions/$sid/ready", host, buildJsonObject { put("ready", true) })
+        assertEquals(HttpStatusCode.Forbidden, call(HttpMethod.Post, "/api/sessions/$sid/ready", cy, buildJsonObject { put("ready", true) }).first)
+        val r = call(HttpMethod.Post, "/api/sessions/$sid/ready", bo, buildJsonObject { put("ready", true) }).second
+        assertEquals(listOf("ready", "ready"), r.o["riders"]!!.jsonArray.map { it.s("status") })
+        assertEquals(2, call(HttpMethod.Get, "/api/sessions", host).second.jsonArray.single().o["ready"]!!.jsonPrimitive.int)
+        // not ready after all, then ready again
+        call(HttpMethod.Post, "/api/sessions/$sid/ready", bo, buildJsonObject { put("ready", false) })
+        assertEquals("joined", call(HttpMethod.Get, "/api/sessions", bo).second.jsonArray.single().s("myStatus"))
+        call(HttpMethod.Post, "/api/sessions/$sid/ready", bo, buildJsonObject { put("ready", true) })
+        // raced together: cy and bo are suggested to each other once cy has raced with bo
+        call(HttpMethod.Post, "/api/sessions/$sid/riders", host, obj("email" to "cy@t.test"))
+        assertEquals(listOf("bo"), call(HttpMethod.Get, "/api/friends/suggestions", cy).second.jsonArray.filter { it.s("name") == "bo" }.map { it.s("name") })
+        assertEquals(HttpStatusCode.Created, call(HttpMethod.Post, "/api/friends", cy, obj("userId" to boId)).first)
+        // cy leaves before the start; the host starts and ends
+        assertEquals(HttpStatusCode.OK, call(HttpMethod.Delete, "/api/sessions/$sid/riders/$cyId", cy).first)
+        assertEquals("live", call(HttpMethod.Post, "/api/sessions/$sid/start", host).second.s("status"))
+        assertEquals(HttpStatusCode.BadRequest, call(HttpMethod.Delete, "/api/sessions/$sid/riders/$boId", host).first)
+        assertEquals("finished", call(HttpMethod.Post, "/api/sessions/$sid/end", host).second.s("status"))
+        assertEquals(HttpStatusCode.BadRequest, call(HttpMethod.Post, "/api/sessions/$sid/ready", bo, buildJsonObject { put("ready", true) }).first)
+        // unfriended both ways
+        call(HttpMethod.Delete, "/api/friends/$boId", host)
+        assertEquals(0, call(HttpMethod.Get, "/api/friends", bo).second.jsonArray.count { it.s("name") == "ana" })
+    }
 }

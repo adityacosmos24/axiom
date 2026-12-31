@@ -3,15 +3,15 @@
     <string name="app_name">Axiom</string>
     <style name="App" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/back</item>
-        <item name="android:colorAccent">#FF5F2E</item>
+        <item name="android:colorAccent">#E4002B</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:alertDialogTheme">@style/GlassDialog</item>
     </style>
     <style name="GlassDialog" parent="android:Theme.Material.Dialog.Alert">
         <item name="android:windowBackground">@drawable/glass_dialog</item>
-        <item name="android:colorAccent">#FF5F2E</item>
+        <item name="android:colorAccent">#E4002B</item>
         <item name="android:textColorPrimary">#ECEFF4</item>
     </style>
-    <color name="back">#0B0E13</color>
+    <color name="back">#070A1C</color>
 </resources>

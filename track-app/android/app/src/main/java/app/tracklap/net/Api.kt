@@ -152,6 +152,26 @@ class Api(context: Context) {
     /** Everyone's latest live timing: rider id -> lap, speed, best, last, delta, along, running and age in ms. */
     suspend fun liveTiming(id: String) = obj("GET", "/api/sessions/$id/live")
 
+    /** Friends: who you race with. Added by email or from the people you have raced with; both ways. */
+    suspend fun friends() = arr("/api/friends")
+
+    suspend fun friendSuggestions() = arr("/api/friends/suggestions")
+
+    suspend fun addFriend(email: String? = null, userId: String? = null) =
+        obj("POST", "/api/friends", JSONObject().apply { email?.let { put("email", it) }; userId?.let { put("userId", it) } })
+
+    suspend fun removeFriend(id: String) = call("DELETE", "/api/friends/$id")
+
+    /** The host puts friends on the race's grid. */
+    suspend fun invite(id: String, userIds: List<String>) =
+        obj("POST", "/api/sessions/$id/riders", JSONObject().put("userIds", org.json.JSONArray(userIds)))
+
+    /** Off the grid before the start: the host removes someone, or you leave. */
+    suspend fun leave(id: String, user: String) = call("DELETE", "/api/sessions/$id/riders/$user")
+
+    /** On the grid: armed and waiting for the start, or not. */
+    suspend fun ready(id: String, ready: Boolean) = obj("POST", "/api/sessions/$id/ready", JSONObject().put("ready", ready))
+
     suspend fun addRider(id: String, email: String) = obj("POST", "/api/sessions/$id/riders", JSONObject().put("email", email))
 
     suspend fun start(id: String) = obj("POST", "/api/sessions/$id/start")

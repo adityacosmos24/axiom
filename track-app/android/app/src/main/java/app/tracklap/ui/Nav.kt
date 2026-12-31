@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 /** Opens the racing screens (rooms, races, the pit wall), after signing in if needed. */
 const val RACE = "axiom://race"
 
-/** The one home: practice, with racing a tap away. Remembers that the welcome has been seen. */
+/** Practice on your own, without an account. Remembers that the welcome has been seen. */
 fun openHome(ctx: android.content.Context) {
     ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE).edit().putBoolean("practice", true).apply()
     ctx.startActivity(
@@ -61,7 +61,7 @@ fun AxiomApp(link: String?, accounts: Boolean, onLinkUsed: () -> Unit) {
             nav,
             when {
                 api.signedIn -> "home"
-                accounts || link != null -> "auth" // came from home to race, or with a join link
+                accounts || link != null -> "auth?create=false" // came from practice to race, or with a join link
                 else -> "welcome"
             },
             Modifier.fillMaxSize(),
@@ -70,13 +70,17 @@ fun AxiomApp(link: String?, accounts: Boolean, onLinkUsed: () -> Unit) {
             popEnterTransition = { fadeIn(tween(260)) },
             popExitTransition = { fadeOut(tween(200)) + slideOutHorizontally(tween(300)) { it / 10 } },
         ) {
-            composable("welcome") { WelcomeScreen({ openHome(ctx) }) { nav.navigate("auth") } }
-            composable("auth") {
-                AuthScreen({ if (accounts || link != null) home() else openHome(ctx) }) {
-                    if (!nav.popBackStack()) openHome(ctx)
-                }
+            composable("welcome") {
+                WelcomeScreen(onCreate = { nav.navigate("auth?create=true") }, onSignIn = { nav.navigate("auth?create=false") }, onOffline = { openHome(ctx) })
             }
-            composable("home") { RaceHome(nav) }
+            composable("auth?create={create}") { b ->
+                // signed in or signed up: straight to your dashboard
+                AuthScreen(b.arguments?.getString("create") == "true", { home() }) { if (!nav.popBackStack()) openHome(ctx) }
+            }
+            composable("home") { Dashboard(nav) }
+            composable("friends") { FriendsScreen(nav) }
+            composable("races") { SessionsTab(nav) }
+            composable("tracks") { TracksTab(nav) }
             composable("scan?watch={watch}") { b ->
                 val watch = b.arguments?.getString("watch") == "true"
                 ScanScreen({ code ->
