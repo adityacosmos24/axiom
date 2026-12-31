@@ -425,15 +425,15 @@ export function buildWorld(scene, renderer, data, quality) {
   };
   const concrete = new THREE.MeshStandardMaterial({ color: 0xc9cbc8, roughness: 0.9 }),
     steel = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.4, metalness: 0.7 });
-  const ember = 0xff5f2e;
+  const ember = 0xe4002b;
   // pit wall with Axiom boards along the main straight
   for (let d = -40; d < 50; d += 6) {
     const w = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.1, 6), concrete);
     w.castShadow = w.receiveShadow = true;
     place(w, d, -(G.h[G.at(d)] + 3.2), 0.55);
   }
-  const boardTex = textures.board('AXIOM', '#0b0e13', '#ff5f2e'),
-    boardTex2 = textures.board('AXIOM', '#ff5f2e', '#0b0e13');
+  const boardTex = textures.board('AXIOM', '#0b1541', '#e4002b'),
+    boardTex2 = textures.board('AXIOM', '#e4002b', '#0b1541');
   for (let d = -36; d < 48; d += 12) {
     const b = new THREE.Mesh(
       new THREE.PlaneGeometry(6, 0.75),
@@ -491,14 +491,14 @@ export function buildWorld(scene, renderer, data, quality) {
     }
     const beam = new THREE.Mesh(
       new THREE.BoxGeometry(0.6, 1.1, span + 0.4),
-      new THREE.MeshStandardMaterial({ color: 0x0b0e13, roughness: 0.5 }),
+      new THREE.MeshStandardMaterial({ color: 0x0b1541, roughness: 0.5 }),
     );
     beam.position.y = 6.2;
     beam.castShadow = true;
     g.add(beam);
     const logo = new THREE.Mesh(
       new THREE.PlaneGeometry(span * 0.6, 0.7),
-      new THREE.MeshBasicMaterial({ map: textures.board('AXIOM', '#0b0e13', '#ff5f2e') }),
+      new THREE.MeshBasicMaterial({ map: textures.board('AXIOM', '#0b1541', '#e4002b') }),
     );
     logo.position.set(-0.31, 6.2, 0);
     logo.rotation.y = -Math.PI / 2;

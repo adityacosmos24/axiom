@@ -77,7 +77,7 @@ export function makeKart(color, number, { ghost = false } = {}) {
     const g = c.getContext('2d');
     g.fillStyle = '#fff';
     g.fillRect(0, 0, 128, 128);
-    g.fillStyle = '#0b0e13';
+    g.fillStyle = '#0b1541';
     g.font = '700 84px system-ui';
     g.textAlign = 'center';
     g.textBaseline = 'middle';

@@ -61,11 +61,21 @@ fun ReplayScreen(data: File, onBack: () -> Unit) {
                         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(c))
                         .addPathHandler("/data/", { _ -> WebResourceResponse("application/json", "utf-8", data.inputStream()) })
                         .build()
+                // a test build can be inspected from a computer (chrome://inspect) when the 3D looks wrong on a phone
+                if (0 != (c.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)) WebView.setWebContentsDebuggingEnabled(true)
                 WebView(c).apply {
+                    // the page's own report (the ground check, a shader that did not compile) goes to the phone's log
+                    webChromeClient =
+                        object : android.webkit.WebChromeClient() {
+                            override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                                android.util.Log.i("Replay", "${m.messageLevel()}: ${m.message()}")
+                                return true
+                            }
+                        }
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
-                    setBackgroundColor(android.graphics.Color.parseColor("#0B0E13"))
+                    setBackgroundColor(android.graphics.Color.parseColor("#070A1C"))
                     webViewClient =
                         object : WebViewClient() {
                             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest) = loader.shouldInterceptRequest(r.url)

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -755,6 +756,7 @@ private fun Results(j: JSONObject, me: String, nav: NavHostController) {
             Spacer(Modifier.height(24.dp))
             YourSession(mine, riders, j.getString("id"))
         }
+        if (riders.size > 1) Compare(mine ?: riders.first(), riders) // you against anyone else in the race
         Spacer(Modifier.height(24.dp))
         Text("Leaderboard", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(6.dp))
@@ -1095,6 +1097,102 @@ fun NewSessionScreen(nav: NavHostController, room: String?) {
                     busy = false
                 }
             }
+        }
+    }
+}
+
+/** Two drivers from the same race side by side: best lap, sectors, speed, consistency, and every lap. */
+@Composable
+private fun Compare(me: JSONObject, all: List<JSONObject>) {
+    val others = all.filter { it.optString("userId") != me.optString("userId") }
+    if (others.isEmpty()) return
+    var with by remember(me.optString("userId")) { mutableStateOf(others.first().optString("userId")) }
+    val them = others.firstOrNull { it.optString("userId") == with } ?: others.first()
+    fun racing(r: JSONObject) = r.optJSONArray("laps")?.objects().orEmpty().filter { !it.optBoolean("pit") }
+    fun bestSector(r: JSONObject, k: Int) = racing(r).mapNotNull { it.optJSONArray("sectors")?.optDouble(k)?.takeIf { s -> !s.isNaN() } }.minOrNull()
+    fun spread(r: JSONObject) = racing(r).map { it.optDouble("time") }.sorted().let { if (it.size > 2) (it[it.size * 3 / 4] - it[0]) / 2 else null }
+    fun top(r: JSONObject) = r.optJSONObject("summary")?.optDouble("top_kmh")?.takeIf { !it.isNaN() && it > 0 }
+    val a = me.optString("name")
+    val b = them.optString("name")
+    Spacer(Modifier.height(24.dp))
+    Text("Compare", style = MaterialTheme.typography.titleLarge)
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        others.forEach { r ->
+            val on = r.optString("userId") == them.optString("userId")
+            Text(
+                r.optString("name"),
+                Modifier.clip(RoundedCornerShape(50))
+                    .background(if (on) Ax.Ember.copy(alpha = .16f) else Ax.Glass)
+                    .border(1.dp, if (on) Ax.Ember else Ax.Line, RoundedCornerShape(50))
+                    .clickable { with = r.optString("userId") }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (on) Ax.Mist else Ax.Fog,
+            )
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Panel {
+        // who is better at each thing: lower is better for times, higher for speed
+        @Composable
+        fun line(label: String, x: Double?, y: Double?, show: (Double?) -> String, lowerWins: Boolean = true, delta: Boolean = true) {
+            val win = if (x == null || y == null || x == y) 0 else if ((x < y) == lowerWins) 1 else 2
+            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(show(x), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.merge(Tabular), color = if (win == 1) Ax.Amber else Ax.Mist)
+                Column(Modifier.weight(1.2f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(label, color = Ax.Fog, style = MaterialTheme.typography.bodyMedium)
+                    if (delta && x != null && y != null && win != 0)
+                        Text("%.2f".format(kotlin.math.abs(x - y)) + if (lowerWins) " s" else " km/h", color = Ax.Dim, style = MaterialTheme.typography.labelMedium)
+                }
+                Text(
+                    show(y),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium.merge(Tabular),
+                    color = if (win == 2) Ax.Amber else Ax.Mist,
+                    textAlign = TextAlign.End,
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Text(a, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Ax.Ember, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(b, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Ax.Sky, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(4.dp))
+        line("Best lap", me.num("bestLap"), them.num("bestLap"), { lap(it) })
+        for (k in 0 until 3) line("Best sector ${k + 1}", bestSector(me, k), bestSector(them, k), { it?.let { "%.2f".format(it) } ?: "–" })
+        val ideal = { r: JSONObject -> (0 until 3).map { bestSector(r, it) }.takeIf { s -> s.all { it != null } }?.sumOf { it!! } }
+        line("Best sectors joined", ideal(me), ideal(them), { lap(it) })
+        line("Top speed", top(me), top(them), { it?.let { "%.0f".format(it) } ?: "–" }, lowerWins = false)
+        line("Consistency ±", spread(me), spread(them), { it?.let { "%.2f".format(it) } ?: "–" })
+        line("Laps", racing(me).size.toDouble(), racing(them).size.toDouble(), { it?.let { "%.0f".format(it) } ?: "–" }, lowerWins = false, delta = false)
+    }
+    // lap by lap: each one's time, and who was quicker on that lap number
+    val la = racing(me)
+    val lb = racing(them)
+    val n = maxOf(la.size, lb.size)
+    if (n > 0) {
+        Spacer(Modifier.height(10.dp))
+        Panel {
+            Text("Lap by lap", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(6.dp))
+            for (i in 0 until n) {
+                val x = la.getOrNull(i)?.optDouble("time")
+                val y = lb.getOrNull(i)?.optDouble("time")
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${i + 1}", Modifier.width(26.dp), color = Ax.Fog, style = MaterialTheme.typography.bodyMedium.merge(Tabular))
+                    Text(lap(x), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.merge(Tabular), color = if (x != null && y != null && x < y) Ax.Amber else Ax.Mist)
+                    Text(
+                        if (x != null && y != null) (if (x <= y) "−" else "+") + "%.2f".format(kotlin.math.abs(x - y)) else "",
+                        Modifier.weight(.8f),
+                        textAlign = TextAlign.Center,
+                        color = if (x != null && y != null && x <= y) Ax.Mint else Ax.Rose,
+                        style = MaterialTheme.typography.bodyMedium.merge(Tabular),
+                    )
+                    Text(lap(y), Modifier.weight(1f), textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium.merge(Tabular), color = if (x != null && y != null && y < x) Ax.Amber else Ax.Mist)
+                }
+            }
+            Text("The middle column is $a's gap to $b on that lap: green is quicker.", color = Ax.Dim, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }

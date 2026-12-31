@@ -77,6 +77,11 @@ const timeAtDist = (r, d) => {
 const canvas = $('scene'),
   ren = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 ren.setPixelRatio(quality.ratio);
+// a phone GPU that cannot build a shader gets the simple graphics instead of missing ground and karts
+ren.debug.onShaderError = (gl, program, vs, fs) => {
+  console.error('shader error:', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs));
+  setTimeout(() => simpleGraphics('a shader did not compile'));
+};
 ren.outputColorSpace = THREE.SRGBColorSpace;
 ren.toneMapping = THREE.ACESFilmicToneMapping;
 ren.shadowMap.enabled = true;
@@ -477,7 +482,7 @@ function paintOverlay(time, rows) {
     cg.fill();
   };
   panel(40, 40, 380, 70 + rows.length * 46);
-  cg.fillStyle = '#FF5F2E';
+  cg.fillStyle = '#e4002b';
   cg.font = '700 26px system-ui';
   cg.fillText('AXIOM', 64, 84);
   cg.fillStyle = '#ECEFF4';
@@ -520,7 +525,7 @@ function paintOverlay(time, rows) {
     cg.font = '600 34px system-ui';
     const w = cg.measureText(call.text).width + 60;
     panel(W / 2 - w / 2, 60, w, 64);
-    cg.fillStyle = '#FFB547';
+    cg.fillStyle = '#ffc906';
     cg.textAlign = 'center';
     cg.fillText(call.text, W / 2, 104);
     cg.textAlign = 'left';
@@ -621,7 +626,115 @@ if (params.get('autoplay') !== '0')
     playing = true;
     setPlay();
   }, 900);
+/**
+ * Some phone GPUs draw the sky but not the lit ground, road and karts (the sky's own light and soft shadows need render targets and
+ * shader features not every phone has), leaving black below the horizon. Then: plain lighting every GPU can do, no shadows, and the
+ * same colours and textures.
+ */
+function simpleGraphics(why) {
+  if (simpleGraphics.on) return;
+  simpleGraphics.on = true;
+  console.warn('simple graphics:', why);
+  scene.environment = null;
+  ren.shadowMap.enabled = false;
+  scene.add(new THREE.AmbientLight(0xffffff, 1.4));
+  ren.toneMappingExposure = Math.min(1.2, ren.toneMappingExposure * 2.3); // the full lighting's exposure was set for the sky's own light too
+  const swap = (m) =>
+    m && m.isMeshStandardMaterial
+      ? new THREE.MeshLambertMaterial({
+          color: m.color,
+          map: m.map,
+          emissive: m.emissive,
+          emissiveIntensity: m.emissiveIntensity,
+          transparent: m.transparent,
+          opacity: m.opacity,
+          depthWrite: m.depthWrite,
+          flatShading: m.flatShading,
+          side: m.side,
+          vertexColors: m.vertexColors,
+        })
+      : m;
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+    o.castShadow = o.receiveShadow = false;
+  });
+  draw(t);
+}
+/** True when the picture has a bright sky over a black ground: the full graphics did not draw on this GPU. */
+function looksBroken() {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 18;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(canvas, 0, 0, 32, 18);
+  const px = g.getImageData(0, 0, 32, 18).data;
+  let top = 0,
+    low = 0,
+    nt = 0,
+    nl = 0;
+  for (let y = 0; y < 18; y++)
+    for (let x = 0; x < 32; x++) {
+      const i = (y * 32 + x) * 4,
+        l = (px[i] + px[i + 1] + px[i + 2]) / 3;
+      if (y < 4) (top += l), nt++;
+      else if (y >= 10 && y < 15) (low += l), nl++;
+    }
+  return top / nt > 70 && low / nl < 16;
+}
+/** Draws the track once from straight above with the sky hidden: how bright the ground comes out, 0–255 (0 = not drawn). */
+function probe() {
+  const skies = scene.children.filter((o) => o.material?.uniforms?.sunPosition);
+  skies.forEach((o) => (o.visible = false));
+  const was = ren.getClearColor(new THREE.Color()),
+    alpha = ren.getClearAlpha();
+  ren.setClearColor(0x000000, 1);
+  const c = new THREE.PerspectiveCamera(40, canvas.width / canvas.height || 1.6, 0.5, 400),
+    [x, y] = G.c[0];
+  c.position.copy(V(x, y, 40));
+  c.lookAt(V(x, y, 0));
+  c.updateMatrixWorld();
+  ren.render(scene, c);
+  const k = document.createElement('canvas');
+  k.width = k.height = 16;
+  const g = k.getContext('2d', { willReadFrequently: true });
+  g.drawImage(canvas, canvas.width * 0.3, canvas.height * 0.3, canvas.width * 0.4, canvas.height * 0.4, 0, 0, 16, 16);
+  const px = g.getImageData(0, 0, 16, 16).data;
+  let l = 0;
+  for (let i = 0; i < px.length; i += 4) l += (px[i] + px[i + 1] + px[i + 2]) / 3;
+  skies.forEach((o) => (o.visible = true));
+  ren.setClearColor(was, alpha);
+  return l / 256;
+}
+// test only: ?_break=1 makes the lit materials draw black, as on the phones that need the simple graphics
+if (params.get('_break'))
+  scene.traverse((o) => {
+    if (o.isMesh && o.material?.isMeshStandardMaterial) {
+      o.material.onBeforeCompile = (sh) => (sh.fragmentShader = sh.fragmentShader.replace(/}\s*$/, ' gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); }'));
+      o.material.customProgramCacheKey = () => 'broken';
+      o.material.needsUpdate = true;
+    }
+  });
+{
+  const seen = probe();
+  console.log('ground check:', seen.toFixed(0));
+  if (params.get('simple')) simpleGraphics('asked for');
+  else if (seen < 12) {
+    simpleGraphics('the ground did not draw (' + seen.toFixed(0) + ')');
+    console.log('ground check, simple:', probe().toFixed(0));
+  }
+}
+if (!simpleGraphics.on)
+  for (const ms of [4500, 9000])
+    setTimeout(() => {
+      if (!simpleGraphics.on && !exporting && looksBroken()) simpleGraphics('black ground under a bright sky');
+    }, ms);
+
 window.axiom = {
+  simple: () => simpleGraphics('asked for'),
+  looksBroken,
+  probe,
+  isSimple: () => !!simpleGraphics.on,
   go,
   exportVideo,
   data,
