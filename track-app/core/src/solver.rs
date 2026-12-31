@@ -540,6 +540,8 @@ pub fn solve(s: &Session, track: Option<&Track>) -> Result<Solution, String> {
             }
             y.two(j, ja, jb, r, Vector2::repeat(sd), Some(-ac));
         }
+        // where each moment is on the track, followed round the lap (so a close, parallel part of the track never pulls the path to it)
+        let spots: Option<Vec<_>> = track.map(|t| t.follow(x.iter().enumerate().map(|(i, a)| (nt(i), a.p.x, a.p.y))));
         for i in 0..n {
             let a = &x[i];
             if still[i] {
@@ -549,7 +551,7 @@ pub fn solve(s: &Session, track: Option<&Track>) -> Result<Solution, String> {
             }
             let mut jz = SMatrix::<f64, 1, N>::zeros();
             jz[P + 2] = 1.0;
-            let spot = track.map(|t| t.project(a.p.x, a.p.y));
+            let spot = spots.as_ref().map(|s| s[i]);
             match (track.is_some_and(|t| t.height.is_some()), spot) {
                 (true, Some(q)) => y.one(i, jz, SVector::<f64, 1>::new(a.p.z - q.height), SVector::<f64, 1>::new(0.3)),
                 _ => y.one(i, jz, SVector::<f64, 1>::new(a.p.z), SVector::<f64, 1>::new(3.0)),
@@ -563,7 +565,9 @@ pub fn solve(s: &Session, track: Option<&Track>) -> Result<Solution, String> {
                 // the edge pulls gently and lets go when the evidence says "off track"
                 let over = q.n.abs() - (q.half_width - 0.6);
                 if over > 0.0 {
-                    let sd = if it > 5 { 2.0 * (1.0 + (over / 1.2).powi(2)) } else { 2.0 * (over / 1.2).max(1.0).sqrt() };
+                    // a kart is on the track: far over the edge for long means the GPS has shifted, so keep pulling (gently, the GPS
+                    // shift takes it up); slow in the pits, let it be
+                    let sd = if a.v.xy().norm() < 3.0 { 1e3 } else if it > 5 { 2.0 * (1.0 + over / 3.0) } else { 2.0 * (over / 1.2).max(1.0).sqrt() };
                     let mut j = SMatrix::<f64, 1, N>::zeros();
                     j[P] = -q.heading.sin() * q.n.signum();
                     j[P + 1] = q.heading.cos() * q.n.signum();

@@ -91,6 +91,8 @@ pub struct Lap {
     pub sectors: Vec<f64>,
     pub best: bool,
     pub off_track: bool,
+    /// A lap with a stop in it (the pits, a spin and restart) or far slower than the rest: not a racing lap, never the best
+    pub pit: bool,
 }
 #[derive(Serialize, Clone)]
 pub struct Corner {
@@ -128,7 +130,7 @@ pub struct Report {
 pub fn trace(sol: &Solution, track: &Track) -> Trace {
     let n = sol.t.len();
     let mut o = Trace { t: sol.t.clone(), position_sd: sol.sigma.clone(), ..Default::default() };
-    let spots: Vec<_> = sol.p.iter().map(|p| track.project(p.x, p.y)).collect();
+    let spots = track.follow(sol.t.iter().zip(&sol.p).map(|(t, p)| (*t, p.x, p.y)));
     let sm = |f: &dyn Fn(usize) -> f64| grad(&smooth(&(0..n).map(f).collect::<Vec<_>>(), 0.7, false));
     let (ax, ay) = (sm(&|i| sol.v[i].x), sm(&|i| sol.v[i].y));
     let mut course = 0.0;
@@ -193,16 +195,20 @@ fn controls(o: &mut Trace) {
     }
 }
 
-/// Exact moments of passing a line at `at` metres, once per lap.
-fn passes(sol: &Solution, track: &Track, at: f64) -> Vec<(i64, f64)> {
-    let m = ((sol.t[sol.t.len() - 1] - sol.t[0]) / 0.02) as usize;
-    let ts: Vec<f64> = (0..m).map(|i| sol.t[0] + i as f64 * 0.02).collect();
-    let d = track.unwrap(ts.iter().map(|&t| {
-        let p = sol.at(t).0;
-        track.project(p.x, p.y).s
-    }));
+/// Exact moments of passing a line at `at` metres, once per lap: from the drive's distance round the track (the same followed distance as
+/// everything else), sampled every 20 ms.
+fn passes(tr: &Trace, track: &Track, at: f64) -> Vec<(i64, f64)> {
+    let (t0, t1) = (tr.t[0], tr.t[tr.t.len() - 1]);
+    let m = ((t1 - t0) / 0.02) as usize;
+    let ts: Vec<f64> = (0..m).map(|i| t0 + i as f64 * 0.02).collect();
+    let d: Vec<f64> = ts.iter().map(|&t| lerp(t, &tr.t, &tr.distance)).collect();
     let (mut out, mut top) = (vec![], d[0]);
     for i in 1..m {
+        // far behind the furthest point reached: not driving backwards, but placed afresh (out of the pits, found again); count on from
+        // here
+        if d[i] < top - 50.0 {
+            top = d[i];
+        }
         if d[i] > top {
             let (a, b) = (((top - at) / track.length).floor() as i64, ((d[i] - at) / track.length).floor() as i64);
             for k in a + 1..=b {
@@ -215,9 +221,9 @@ fn passes(sol: &Solution, track: &Track, at: f64) -> Vec<(i64, f64)> {
     out
 }
 
-pub fn laps(sol: &Solution, tr: &Trace, track: &Track) -> Vec<Lap> {
-    let line = passes(sol, track, 0.0);
-    let marks: Vec<_> = track.sectors.iter().map(|&s| passes(sol, track, s)).collect();
+pub fn laps(_sol: &Solution, tr: &Trace, track: &Track) -> Vec<Lap> {
+    let line = passes(tr, track, 0.0);
+    let marks: Vec<_> = track.sectors.iter().map(|&s| passes(tr, track, s)).collect();
     let mut out: Vec<Lap> = line
         .windows(2)
         .enumerate()
@@ -230,12 +236,30 @@ pub fn laps(sol: &Solution, tr: &Trace, track: &Track) -> Vec<Lap> {
                 }
             }
             cut.push(b);
-            let off = tr.t.iter().zip(&tr.offset).zip(&tr.distance).any(|((t, o), d)| {
-                *t >= a
-                    && *t < b
-                    && o.abs()
-                        > track.edge_sd + track.half_width[(d.rem_euclid(track.length) / track.step) as usize % track.half_width.len()]
-            });
+            // off the track: well beyond the edge (more than a phone's position is uncertain) for over 1.5 s; one wild reading is not a
+            // lap cut
+            let (mut run, mut off) = (0.0, false);
+            let mut stop = (0.0, 0.0f64);
+            for i in 1..tr.t.len() {
+                let t = tr.t[i];
+                if t < a || t >= b {
+                    continue;
+                }
+                let dt = t - tr.t[i - 1];
+                let hw = track.half_width[(tr.distance[i].rem_euclid(track.length) / track.step) as usize % track.half_width.len()];
+                if tr.offset[i].abs() > hw + track.edge_sd + (3.0 * tr.position_sd[i]).max(2.5) {
+                    run += dt;
+                    off |= run > 1.5;
+                } else {
+                    run = 0.0;
+                }
+                if tr.speed[i] < 1.5 {
+                    stop.0 += dt;
+                    stop.1 = stop.1.max(stop.0);
+                } else {
+                    stop.0 = 0.0;
+                }
+            }
             Lap {
                 number: i + 1,
                 start: a,
@@ -243,10 +267,18 @@ pub fn laps(sol: &Solution, tr: &Trace, track: &Track) -> Vec<Lap> {
                 sectors: cut.windows(2).map(|c| c[1] - c[0]).collect(),
                 best: false,
                 off_track: off,
+                pit: stop.1 > 4.0,
             }
         })
         .collect();
-    if let Some(i) = (0..out.len()).min_by(|&a, &b| out[a].time.total_cmp(&out[b].time)) {
+    let mut times: Vec<f64> = out.iter().filter(|l| !l.pit).map(|l| l.time).collect();
+    times.sort_by(|a, b| a.total_cmp(b));
+    if let Some(&median) = times.get(times.len() / 2) {
+        for l in out.iter_mut() {
+            l.pit |= l.time > 1.4 * median;
+        }
+    }
+    if let Some(i) = (0..out.len()).filter(|&i| !out[i].pit).min_by(|&a, &b| out[a].time.total_cmp(&out[b].time)) {
         out[i].best = true;
     }
     out

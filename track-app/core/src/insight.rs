@@ -586,8 +586,9 @@ pub fn ideal(tr: &Trace, laps: &[Lap], cs: &[Corner], track: &Track) -> Option<I
         best_time: best.time,
         model_time: t_drv,
         // the model's ratio, applied to the real lap: the model's own error on this lap then cancels
-        ideal_time: best.time * t_id / t_drv,
-        gain: best.time * (1.0 - t_id / t_drv),
+        // a lap already as good as the model's line: nothing to gain (never a "better" line that is slower)
+        ideal_time: best.time * (t_id / t_drv).min(1.0),
+        gain: best.time * (1.0 - t_id / t_drv).max(0.0),
         corners: cs
             .iter()
             .enumerate()
